@@ -76,6 +76,18 @@ static RETIRED: Mutex<Vec<(u64, Retired)>> = Mutex::new(Vec::new());
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The submission being prepared (`STARTED`), for what it records (an
+/// upload's copy) to say when it is safe to show.
+pub(crate) fn started_submission() -> u64 {
+    STARTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The last submission the card has finished, for
+/// [`started_submission`]'s stamps.
+pub(crate) fn finished_submission() -> u64 {
+    FINISHED.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// A retired object, dropped on whatever thread finishes the submission.
 struct Retired(#[allow(dead_code)] Box<dyn std::any::Any>);
 // SAFETY: what is retired is D3D12 objects (free-threaded) and the

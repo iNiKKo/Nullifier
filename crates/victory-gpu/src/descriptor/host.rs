@@ -1913,18 +1913,19 @@ impl HostHeap {
                 super::wait_for(texture, handle);
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
-            // Another view of the placed texture the slot shows already (a
-            // title that streams a texture in writes its view again with
-            // more mips each time some arrive): the slot goes on showing
-            // the old view until a draw or the texture pass makes the new
-            // one and uploads what it shows. Made null here, the texture
-            // read as nothing for as long as it waited in the queue, every
-            // time it got sharper. A draw keeps it too while the new view's
-            // copy is made: a mip blurrier for a frame beats black.
+            // The same texture the slot shows already (a title that streams
+            // it in writes its view again with more mips, or rewrites it in
+            // place): keep the old view until the new copy's upload has run,
+            // not just until the host copy exists. Made before the copy
+            // lands, the shader reads zeros for a frame or more. A mip
+            // blurrier (or the previous picture) beats black; after the
+            // submission with the upload finishes, the next look makes the
+            // new one.
+            let ready = view_ready(&view);
             if keep_views()
-                && (later || waiting.is_some())
+                && (later || waiting.is_some() || !ready)
                 && view_at(made[index as usize] as u32, (made[index as usize] >> 32) as u32)
-                    .is_some_and(|old| same_placed_texture(&old, &view))
+                    .is_some_and(|old| same_texture(&old, &view))
             {
                 KEPT_VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Some(view);
@@ -2893,6 +2894,42 @@ pub(crate) static KEPT_VIEWS: std::sync::atomic::AtomicU64 = std::sync::atomic::
 /// Whether a slot written with another view of the placed texture it
 /// shows keeps showing the old one until the new is made;
 /// `VICTORY_KEEP_VIEWS=0` makes it null at once, as before.
+/// Whether a slot may show `view`'s host copy now: the copy exists, its
+/// upload has been recorded, and the submission that recorded it has
+/// finished. A copy the host wrote itself needs no upload. False while a
+/// streamed texture is still being brought up ([`crate::texture::ready`]).
+fn view_ready(view: &View) -> bool {
+    let resource = match view {
+        View::Shader(r, _) | View::Unordered(r, _, _) => Some(*r as crate::object::This),
+        View::Placed(false, resource, _) if resource[0] != 1 => match placed_texture(view) {
+            Some(View::Shader(r, _)) => Some(r as crate::object::This),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(resource) = resource else {
+        return true;
+    };
+    if crate::resource::host_waits(resource) {
+        return false;
+    }
+    if !crate::resource::title_fills(resource) {
+        return true;
+    }
+    crate::texture::ready(resource)
+}
+
+/// Whether two views are the same texture (the same object, or the same
+/// placed texture at one address): only then may a slot keep showing the
+/// old one while the new copy is brought up.
+fn same_texture(a: &View, b: &View) -> bool {
+    match (a, b) {
+        (View::Shader(ra, _), View::Shader(rb, _)) if ra == rb => true,
+        (View::Unordered(ra, _, _), View::Unordered(rb, _, _)) if ra == rb => true,
+        _ => same_placed_texture(a, b),
+    }
+}
+
 fn keep_views() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_KEEP_VIEWS").is_none_or(|v| v != "0"))

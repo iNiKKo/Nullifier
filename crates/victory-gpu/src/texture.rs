@@ -61,6 +61,10 @@ pub(crate) struct Staging {
     /// of 1,120 textures in one frame of run 18.)
     dirty: std::sync::atomic::AtomicBool,
     uploaded: std::sync::atomic::AtomicBool,
+    /// The submission that recorded the upload (`crate::host::
+    /// started_submission`): a slot shows the copy only once that one has
+    /// finished ([`ready`]).
+    born: std::sync::atomic::AtomicU64,
     /// When a list last recorded a use of it (`crate::host::moment`).
     used: std::sync::atomic::AtomicU64,
 }
@@ -610,6 +614,9 @@ pub(crate) fn upload_from(list: &HostList, resource: This, texture: &ID3D12Resou
     {
         let staging = staging.clone();
         list.defer_host(move || {
+            staging
+                .born
+                .store(crate::host::started_submission(), Relaxed);
             staging.uploaded.store(true, Relaxed);
             staging.dirty.store(false, Relaxed);
         });
@@ -962,6 +969,28 @@ pub(crate) fn upload_again(resource: This) {
     }
 }
 
+/// Whether a slot may show title texture `resource`'s host copy: it has
+/// one, its upload has been recorded, and the submission that recorded it
+/// has finished. A copy the host wrote itself needs no upload. False while
+/// the copy is still being filled (the slot keeps its old view, see
+/// `descriptor::host` `mirror`).
+pub(crate) fn ready(resource: This) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if host_wrote(resource as usize) {
+        return true;
+    }
+    let staging = {
+        let map = STAGING.lock().unwrap_or_else(|e| e.into_inner());
+        map.as_ref().and_then(|map| map.get(&(resource as usize)).cloned())
+    };
+    let Some(staging) = staging else {
+        return false;
+    };
+    staging.uploaded.load(Relaxed)
+        && !staging.dirty.load(Relaxed)
+        && staging.born.load(Relaxed) <= crate::host::finished_submission()
+}
+
 /// Where a staged title texture's memory is: address and bytes.
 pub(crate) fn staged_memory(resource: This) -> Option<(u64, u64)> {
     let map = STAGING.lock().unwrap_or_else(|e| e.into_inner());
@@ -1269,6 +1298,7 @@ fn staging(resource: This, texture: &ID3D12Resource, first: u32) -> Option<Arc<S
         last: Mutex::default(),
         dirty: std::sync::atomic::AtomicBool::new(true),
         uploaded: std::sync::atomic::AtomicBool::new(false),
+        born: std::sync::atomic::AtomicU64::new(0),
         used: std::sync::atomic::AtomicU64::new(crate::host::moment()),
     });
     map.insert(resource as usize, s.clone());
