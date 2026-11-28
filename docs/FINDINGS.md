@@ -3188,3 +3188,27 @@ the noise). `VICTORY_TEXTURE_GUARD=0` with the same settings was 7.7-8.8 fps
 and is not set. Both AMD Linux profiles now set 8 and 2,048. This shortens
 the window in which the title's in-place texture rewrites show old contents;
 whether it removes the visible flicker still needs a game run.
+
+## 3.48 The settings that made the last tests test the wrong thing (2026-11-28)
+
+The launcher saves the exact switch set with the profile name. The set on
+this machine still had the flags from earlier diagnostics:
+
+| switch | saved | profile | effect |
+|---|---|---|---|
+| `VICTORY_KEEP_VIEWS` | 0 | on | the hold-until-uploaded view fix was off, so a streamed texture can show black for a frame |
+| `VICTORY_HOST_WAVE` | 32 | unset (64) | the face ran as two 32-lane halves, not the card's 64-lane form |
+| `VICTORY_LATE_WAIT` | 3 | 1 | known to remove the device on Linux/AMD; a likely cause of the repeated crashes |
+| `VICTORY_TEXTURE_NO_WAIT` | 1 | 0 | shows a frame before its texture upload, i.e. black until it arrives |
+| `VICTORY_TEXTURE_GUARD` | 0 | unset | every texture hashed at every check (diagnostic cost) |
+| `VICTORY_HEAP_RECHECK_EVERY` | 4 | 8 | close comparison, not the profile |
+| `VICTORY_F16_NEAREST` | 1 | unset | correct but slower; not a blocker |
+
+With those, a test could not see the hold fix or the natural 64-lane face,
+and the crash count included the very setting that caused removals. The
+launcher now lists every value that differs from the selected profile, with
+a button that restores the profile's values, and warns about each of these
+diagnostic overrides. The local `launcher.json` was reset to
+`linux-amd-16gb` (backup `launcher.json.bak-20261128-222057`). A run after
+the reset held old views 5,849 times, made the due texture looks 1.0 frame
+late, and had no removal.
