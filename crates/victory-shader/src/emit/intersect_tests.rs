@@ -645,7 +645,8 @@ fn a_descriptor_of_numbers_is_title_memory_read_through_the_directory() {
             res.bvh[0].1,
             BvhNodes::Memory {
                 word1: 0x8000_0000,
-                word3: 0x8900_03ff
+                word3: 0x8900_03ff,
+                nodes: Some(0x400_0000_0000)
             }
         );
         assert_eq!(res.descriptors.len(), 5);

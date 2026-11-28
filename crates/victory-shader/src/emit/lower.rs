@@ -7672,9 +7672,12 @@ impl<'a> Lower<'a> {
                     Some(o) => self.i32_of(o)?,
                     None => self.s.m.i32(0),
                 };
-                let h = self
-                    .s
-                    .op(c, "legacyF32ToF16", Attr::ReadNone, self.s.t.i32, 130, &[r]);
+                let h = if f16_nearest_on() {
+                    self.f16_nearest(r)
+                } else {
+                    self.s
+                        .op(c, "legacyF32ToF16", Attr::ReadNone, self.s.t.i32, 130, &[r])
+                };
                 let (keep, h) = if name == "v_fma_mixhi_f16" {
                     let k16 = self.s.m.i32(16);
                     (0xFFFF, self.s.m.bin(c, Bin::Shl, h, k16))
@@ -8547,8 +8550,17 @@ impl<'a> Lower<'a> {
                 if v.clamp {
                     f = self.unary(7, f);
                 }
-                self.s
-                    .op(c, "legacyF32ToF16", Attr::ReadNone, i32t, 130, &[f])
+                // The console's packed half operations (v_pk_add_f16 and
+                // friends) round each half to nearest even; the host's
+                // conversion may round toward zero, and the switch must
+                // reach these results too (it missed them, so half2 face
+                // work kept the host's rounding with `=1` set).
+                if f16_nearest_on() {
+                    self.f16_nearest(f)
+                } else {
+                    self.s
+                        .op(c, "legacyF32ToF16", Attr::ReadNone, i32t, 130, &[f])
+                }
             } else {
                 let k16 = self.s.m.i32(16);
                 let sext = |l: &mut Self, x: V| {

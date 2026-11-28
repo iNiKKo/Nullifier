@@ -44,6 +44,7 @@ const SWIZZLED: u32 = 0x100;
 const ROW_MAJOR: u32 = 1;
 const ALLOW_RENDER_TARGET: u32 = 1;
 const ALLOW_DEPTH_STENCIL: u32 = 2;
+const ALLOW_UNORDERED_ACCESS: u32 = 4;
 const TEXTURE_1D: u32 = 2;
 const TEXTURE_3D: u32 = 4;
 
@@ -60,7 +61,7 @@ fn suggested(desc: &ResourceDesc) -> Swizzle {
         Swizzle::LINEAR
     } else if desc.flags & ALLOW_DEPTH_STENCIL != 0 {
         Swizzle::SW_64KB_Z_X
-    } else if desc.flags & ALLOW_RENDER_TARGET != 0 {
+    } else if desc.flags & (ALLOW_RENDER_TARGET | ALLOW_UNORDERED_ACCESS) != 0 {
         Swizzle::SW_64KB_R_X
     } else {
         Swizzle::SW_4KB_S
@@ -144,6 +145,8 @@ fn texture(desc: &ResourceDesc) -> Option<Texture> {
     let swizzle = match desc.layout {
         0 => suggested(desc),
         ROW_MAJOR => Swizzle::LINEAR,
+        2 => Swizzle::SW_64KB_D,
+        3 => Swizzle::SW_64KB_S,
         l if l & !0xff == SWIZZLED => Swizzle(l & 0xff),
         _ => return None,
     };

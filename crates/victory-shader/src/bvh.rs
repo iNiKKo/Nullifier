@@ -111,6 +111,20 @@ pub fn kind(pointer: u64) -> u32 {
     (pointer & 7) as u32
 }
 
+/// The number of nodes a descriptor of dwords 2 and 3 holds: the size
+/// field (bits 105:64, number of nodes minus 1) plus one. The hardware
+/// refuses a node pointer past it ([`node_in_range`]).
+pub fn node_count(word2: u32, word3: u32) -> u64 {
+    let size = u64::from(word3 & 0x3ff) << 32 | u64::from(word2);
+    size.saturating_add(1)
+}
+
+/// Whether a node pointer names one of `count` nodes: the pointer's index
+/// (`pointer >> 3`) is below the count.
+pub fn node_in_range(pointer: u64, count: u64) -> bool {
+    pointer >> 3 < count
+}
+
 /// The byte address of the node `pointer` names, for a descriptor whose
 /// first two dwords are `word0` and `word1`.
 pub fn node_address(word0: u32, word1: u32, pointer: u64) -> u64 {
@@ -352,6 +366,22 @@ pub(crate) mod tests {
     }
 
     const OFF: [f32; 6] = [f32::NAN; 6];
+
+    #[test]
+    fn a_descriptors_size_field_is_its_node_count_minus_one() {
+        // Low 32 bits in dword 2, the top 10 in dword 3 (bits 105:64).
+        assert_eq!(node_count(0, 0x8900_0000), 1);
+        assert_eq!(node_count(1, 0x8900_0000), 2);
+        assert_eq!(node_count(0, 0x8900_0001), 0x1_0000_0001);
+        assert_eq!(node_count(0xffff_ffff, 0x8900_03ff), 0x400_0000_0000);
+        // A pointer names a node by its 29-bit index; the last node is in,
+        // the next one out.
+        assert!(node_in_range(0, 2));
+        assert!(node_in_range(8, 2));
+        assert!(!node_in_range(16, 2));
+        assert!(node_in_range((1 << 32) - 8, 1 << 29));
+        assert!(!node_in_range(1 << 32, 1 << 29));
+    }
 
     #[test]
     fn node_pointers_name_64_byte_nodes_past_the_descriptors_base() {

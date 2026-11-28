@@ -105,7 +105,7 @@ impl<'a> Lower<'a> {
             .ok_or("an untracked ray-tracing structure")?;
         let (sort, barycentrics) = match nodes {
             BvhNodes::Resource => (true, true),
-            BvhNodes::Memory { word1, word3 } => (
+            BvhNodes::Memory { word1, word3, .. } => (
                 word1 & bvh::BOX_SORT != 0,
                 word3 & bvh::RETURN_BARYCENTRICS != 0,
             ),
@@ -175,6 +175,25 @@ impl<'a> Lower<'a> {
         let zero = self.s.m.i32(0);
         let gate = self.begin_guarded(guard);
         let head = self.cur;
+        // The descriptor's size field is the node count minus one, and the
+        // hardware refuses a node pointer past it: the instruction returns
+        // a miss (four `NONE` pointers from a box node, `MISS` from any
+        // other) instead of reading whatever lies there. Emulating without
+        // it let a traversal read the title's neighboring blocks, half
+        // floats and all, and follow them as child pointers.
+        let inside = match nodes {
+            BvhNodes::Memory {
+                nodes: Some(count), ..
+            } => {
+                let i64t = self.s.m.int(64);
+                let p = self.join64(pointer, pointer_high.unwrap_or(zero));
+                let k3 = self.s.m.int_const(i64t, 3);
+                let index = self.s.m.bin(head, Bin::LShr, p, k3);
+                let count = self.s.m.int_const(i64t, count as i64);
+                Some(self.s.m.cmp(head, pred::ULT, index, count))
+            }
+            _ => None,
+        };
         let (k4, k6, k7) = (self.s.m.i32(4), self.s.m.i32(6), self.s.m.i32(7));
         let kind = self.s.m.bin(head, Bin::And, pointer, k7);
         let pair = self.s.m.bin(head, Bin::And, pointer, k6);
@@ -200,6 +219,7 @@ impl<'a> Lower<'a> {
         // Kinds 6 and 7 (an instance, a procedural primitive): not known
         // what the console returns; the title's programs do not read it.
         let other = bvh::MISS.map(|f| self.s.m.i32(f.to_bits()));
+        let none = self.s.m.i32(bvh::NONE);
         let i32t = self.s.t.i32;
         let mut results = Vec::with_capacity(4);
         for k in 0..4 {
@@ -212,7 +232,16 @@ impl<'a> Lower<'a> {
                     (other[k], leaf_block),
                 ],
             );
-            results.push((phi, zero));
+            // Past the descriptor's end: a box node names no children, any
+            // other kind misses.
+            let r = match inside {
+                Some(inside) => {
+                    let outside = self.s.m.select(join, is_box, none, other[k]);
+                    self.s.m.select(join, inside, phi, outside)
+                }
+                None => phi,
+            };
+            results.push((r, zero));
         }
         let results = self.end_guarded(gate, &results);
         for (k, &r) in results.iter().enumerate() {

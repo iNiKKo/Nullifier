@@ -353,6 +353,25 @@ fn packed_add_selects_halves_of_inline_constants() {
     }
 }
 
+/// `VICTORY_F16_NEAREST=1` must reach packed half results too: the console's
+/// `v_pk_add_f16` rounds each half to nearest, and the host's conversion may
+/// round toward zero. The switch used to change only scalar f16 operations,
+/// so half2 face work kept the host's rounding.
+#[test]
+fn packed_half_rounding_follows_the_switch() {
+    // v_pk_add_f16 v0, 0x3118, v1 (the pack test's first case).
+    let words = [0xcc0f4000, 0x1a0202f8];
+    let was = lower::TEST_F16_NEAREST.replace(Some(false));
+    let host = build_valu_cs(&words);
+    lower::TEST_F16_NEAREST.set(Some(true));
+    let nearest = build_valu_cs(&words);
+    lower::TEST_F16_NEAREST.set(was);
+    assert_ne!(
+        host.dxil, nearest.dxil,
+        "the switch must change the packed half's rounding"
+    );
+}
+
 #[test]
 fn v_med3_f32_matches_rdna2_with_nan() {
     // v_med3_f32 v0, v1, v2, v3 (VOP3 opcode 0x157)

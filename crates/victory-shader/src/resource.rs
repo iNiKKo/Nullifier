@@ -169,8 +169,14 @@ pub enum BvhNodes {
     Resource,
     /// Title memory by address: the code makes the descriptor from numbers
     /// (the title: the whole address space, or one structure's address in
-    /// dword 0). Dwords 1 and 3, which hold its flags.
-    Memory { word1: u32, word3: u32 },
+    /// dword 0). Dwords 1 and 3, which hold its flags, and the node count
+    /// from dwords 2 and 3 (`crate::bvh::node_count`) when both are
+    /// numbers: the hardware checks every node pointer against it.
+    Memory {
+        word1: u32,
+        word3: u32,
+        nodes: Option<u64>,
+    },
 }
 
 /// Waterfall loops over descriptors that differ between lanes: each pass
@@ -265,11 +271,18 @@ pub fn track(
                         }
                         _ => None,
                     };
-                    match (word(1), word(3)) {
-                        (Some(Term::Const(word1)), Some(Term::Const(word3)))
+                    match (word(1), word(2), word(3)) {
+                        (Some(Term::Const(word1)), size, Some(Term::Const(word3)))
                             if word3 >> 28 == crate::bvh::DESCRIPTOR_TYPE =>
                         {
-                            out.bvh.push((site, BvhNodes::Memory { word1, word3 }));
+                            let nodes = match size {
+                                Some(Term::Const(word2)) => {
+                                    Some(crate::bvh::node_count(word2, word3))
+                                }
+                                _ => None,
+                            };
+                            out.bvh
+                                .push((site, BvhNodes::Memory { word1, word3, nodes }));
                         }
                         _ => {
                             descriptor(rsrc, Role::Resource)?;

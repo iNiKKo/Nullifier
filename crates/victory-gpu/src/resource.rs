@@ -141,6 +141,7 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
     const TEXTURE_2D: u32 = 3;
     const RENDER_TARGET: u32 = 1;
     const DEPTH: u32 = 2;
+    const UNORDERED: u32 = 4;
     let dimension = match desc.dimension {
         TEXTURE_1D => Dimension::Tex1d,
         TEXTURE_2D => Dimension::Tex2d,
@@ -150,9 +151,18 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
     let swizzle = match desc.layout {
         0 if dimension == Dimension::Tex1d => Swizzle::LINEAR,
         0 if desc.flags & DEPTH != 0 => Swizzle::SW_64KB_Z_X,
-        0 if desc.flags & RENDER_TARGET != 0 => Swizzle::SW_64KB_R_X,
+        // The console's library picks the XOR render mode for a texture
+        // written through a UAV, even without a render-target flag: a
+        // streamed texture the title decompresses into was sized and
+        // placed with 64 KiB tiles here and 4 KiB tiles on the console.
+        0 if desc.flags & (RENDER_TARGET | UNORDERED) != 0 => Swizzle::SW_64KB_R_X,
         0 => Swizzle::SW_4KB_S,
         1 => Swizzle::LINEAR,
+        // `XG_PACKED_MIP_DESC` layout 2 is reserved/tiled (64 KiB D) and 3
+        // is standard 64 KiB swizzle. They were "no console layout", so
+        // their host copies were never filled and sampled black.
+        2 => Swizzle::SW_64KB_D,
+        3 => Swizzle::SW_64KB_S,
         l if l & !0xff == 0x100 => Swizzle(l & 0xff),
         _ => return None,
     };
@@ -2463,6 +2473,47 @@ mod tests {
     }
 
     const BC7: u32 = 98;
+
+    /// The console's layout library picks its XOR render mode for a
+    /// texture written through a UAV (the streamed set's decompression
+    /// targets): sized and tiled as 64 KiB, not 4 KiB. Values from
+    /// `xg_xs.dll`'s `XGSuggestSwizzleMode` and `XGComputeTexture2DLayout`.
+    #[test]
+    fn a_uav_written_texture_gets_the_console_render_layout() {
+        let mut d = streamed(2048, 2048, 12, BC7);
+        assert_eq!(
+            texture_layout(&d).unwrap().planes[0].layout.desc.swizzle.0,
+            5
+        );
+        d.layout = 0;
+        d.flags = 4;
+        let t = texture_layout(&d).unwrap();
+        assert_eq!(t.planes[0].layout.desc.swizzle.0, 27);
+        assert_eq!(t.alignment, 65536);
+        // 5,636,096 bytes on the console, 5,595,136 with 4 KiB tiles.
+        assert_eq!(footprint(&d).unwrap().size, 5_636_096);
+        assert_eq!(footprint(&d).unwrap().alignment, 65536);
+        // A render target takes the same mode.
+        d.flags = 1;
+        assert_eq!(texture_layout(&d).unwrap().planes[0].layout.desc.swizzle.0, 27);
+        // Depth wins over both.
+        d.flags = 6;
+        assert_eq!(texture_layout(&d).unwrap().planes[0].layout.desc.swizzle.0, 24);
+    }
+
+    /// The console's own layout numbers 2 (reserved/tiled) and 3
+    /// (standard 64 KiB swizzle) are modes, not "no layout": their host
+    /// copies were never filled.
+    #[test]
+    fn the_console_tiled_layout_numbers_are_modes() {
+        let mut d = streamed(1000, 600, 1, BC7);
+        d.layout = 2;
+        let t = texture_layout(&d).expect("layout 2");
+        assert_eq!(t.planes[0].layout.desc.swizzle.0, 10);
+        d.layout = 3;
+        let t = texture_layout(&d).expect("layout 3");
+        assert_eq!(t.planes[0].layout.desc.swizzle.0, 9);
+    }
 
     /// The host copy of a streamed texture holds the mips its view shows:
     /// of a 2048x2048 texture shown from mip 3 on, a 256x256 texture of the
