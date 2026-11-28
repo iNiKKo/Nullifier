@@ -112,6 +112,15 @@ impl App {
                     self.settings.overlay = overlay;
                     self.settings.save();
                 }
+                let mut detail = self.settings.overlay_debug;
+                if ui
+                    .checkbox(&mut detail, "More detail (frame counters, fan, power limit)")
+                    .on_hover_text("The debug profile adds the engine version, frame count, process VRAM, the busiest core and the GPU fan; noisier for ordinary play.")
+                    .changed()
+                {
+                    self.settings.overlay_debug = detail;
+                    self.settings.save();
+                }
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new("MangoHud is installed under ~/.local; RenderDoc 1.47 is in ~/.local/renderdoc. tools/profile.sh runs either one around the launcher.")

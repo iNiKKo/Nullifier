@@ -114,6 +114,15 @@ pub(crate) fn launch_command(root: &Path, settings: &Settings, profile_file: &Pa
         // MangoHud reads this in the Vulkan loader; the layer itself is
         // installed under the user's ~/.local (see tools/profile.sh).
         cmd.env("MANGOHUD", "1");
+        let conf = if settings.overlay_debug {
+            "tools/mangohud/MangoHud-debug.conf"
+        } else {
+            "tools/mangohud/MangoHud.conf"
+        };
+        let conf = root.join(conf);
+        if conf.is_file() {
+            cmd.env("MANGOHUD_CONFIGFILE", conf);
+        }
         if let Some(home) = std::env::var_os("HOME") {
             let home = std::path::PathBuf::from(home);
             let lib = home.join(".local/lib/mangohud");

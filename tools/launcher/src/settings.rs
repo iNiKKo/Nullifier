@@ -62,6 +62,10 @@ pub(crate) struct Settings {
     /// Show the MangoHud overlay in the game (Linux; Shift+F12 toggles it).
     #[serde(default)]
     pub(crate) overlay: bool,
+    /// The noisy counters too: per-frame engine version, GPU fan and power
+    /// limit, process VRAM, the busiest core.
+    #[serde(default)]
+    pub(crate) overlay_debug: bool,
     #[serde(skip)]
     pub(crate) root: Option<PathBuf>,
     #[serde(skip)]
@@ -101,6 +105,7 @@ impl Default for Settings {
             output: String::new(),
             render_scale: 0.0,
             overlay: false,
+            overlay_debug: false,
             root: None,
             reloaded_profile: false,
         }
