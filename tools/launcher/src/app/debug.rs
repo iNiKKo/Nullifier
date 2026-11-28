@@ -133,6 +133,27 @@ impl App {
                     self.settings.overlay_debug = detail;
                     self.settings.save();
                 }
+                ui.add_space(4.0);
+                let sss = "e3730d3d043e0d90,49460c1d1b5fafa0,139e01b0f71621d9";
+                let mut skip_sss = self
+                    .settings
+                    .sets
+                    .get("VICTORY_SKIP_PIPELINES")
+                    .is_some_and(|v| v.contains("e3730d3d043e0d90"));
+                if ui
+                    .checkbox(&mut skip_sss, "Skip skin subsurface scattering (diagnostic)")
+                    .on_hover_text("Drops the three SSS compute passes. If the waxy, glossy face becomes normal, the SSS path is the cause; the faces keep rendering. This is for one comparison run, not a default.")
+                    .changed()
+                {
+                    if skip_sss {
+                        self.settings
+                            .sets
+                            .insert("VICTORY_SKIP_PIPELINES".into(), sss.into());
+                    } else {
+                        self.settings.sets.remove("VICTORY_SKIP_PIPELINES");
+                    }
+                    self.settings.save();
+                }
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new("MangoHud is installed under ~/.local; RenderDoc 1.47 is in ~/.local/renderdoc. tools/profile.sh runs either one around the launcher.")

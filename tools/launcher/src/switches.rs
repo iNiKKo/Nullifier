@@ -261,6 +261,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_SYNC_GROUPED", "1"),
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
     ("VICTORY_HEAP_RECHECK_LOOKS", "256"),
+    ("VICTORY_SKIP_PIPELINES", ""),
     ("VICTORY_AMBIENT", "0"),
     ("VICTORY_F16_NEAREST", "0"),
     ("VICTORY_THREAD_DISPATCH", "1"),
@@ -383,6 +384,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Indirect light without rays",
             "Estimates the light around from the frame and lifts rooms the sun does not reach; without it those rooms are black. constant:<level> is a flat light instead of the estimate.",
             "1 is the estimate (about 0.5 if it is too bright); constant:0.5 the flat light; 0 off.",
+        ),
+        "VICTORY_SKIP_PIPELINES" => d(
+            "Skip pipelines by shader hash",
+            "A comma-separated list of 16-digit shader hashes; every pipeline containing one is dropped for the run. A diagnostic to take one pass out of the picture, not a play setting.",
+            "Empty. The Tools page has a button for the skin-SSS set.",
         ),
         "VICTORY_HEAP_RECHECK_LOOKS" => d(
             "Textures looked at per pass",
