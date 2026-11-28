@@ -16,6 +16,49 @@ impl App {
         let warn = warnings(&self.settings, &self.hardware);
         warnings_card(ui, &warn);
         let mut info = None;
+        let profile_name = self.profile().map(|p| p.name.clone()).unwrap_or_default();
+        let overrides: Vec<String> = match self.profile() {
+            Some(profile) => self
+                .settings
+                .sets
+                .iter()
+                .filter(|(k, v)| profile.sets.get(*k) != Some(v))
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect(),
+            None => Vec::new(),
+        };
+        if !overrides.is_empty() {
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::from_rgb(45, 38, 24))
+                .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(120, 95, 45)))
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} custom override(s) of {profile_name}",
+                            overrides.len()
+                        ))
+                        .strong()
+                        .color(egui::Color32::from_rgb(240, 200, 120)),
+                    );
+                    ui.label(
+                        egui::RichText::new(overrides.join(", "))
+                            .small()
+                            .color(egui::Color32::from_rgb(225, 210, 180)),
+                    );
+                    ui.label(
+                        egui::RichText::new("The profile's values for these are not in use. This is how a leftover test switch (VICTORY_KEEP_VIEWS=0, VICTORY_HOST_WAVE=32, VICTORY_LATE_WAIT=3) keeps a fix from showing.")
+                            .small()
+                            .color(egui::Color32::GRAY),
+                    );
+                    if ui.button("Use the profile's values").clicked() {
+                        self.load_profile(&profile_name);
+                        self.settings.save();
+                    }
+                });
+            ui.add_space(4.0);
+        }
         let limit_line = format!("Effective limit: {}", effective_limit(&self.settings));
         let mut render_scale = self.settings.render_scale;
         let mut display_changed = false;

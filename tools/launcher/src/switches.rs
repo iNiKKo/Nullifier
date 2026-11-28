@@ -535,6 +535,33 @@ pub(crate) fn warnings(settings: &Settings, hw: &Hardware) -> Vec<String> {
             out.push("Frames prepared ahead is 2 or more: this is known to remove the device on Linux with an AMD card. Use 0 or 1.".into());
         }
     }
+    // Switches that are diagnostics or comparisons, not defaults: a user
+    // who set one during an experiment keeps it in the saved set, and then
+    // wonders why the default fix does not show.
+    if sets.get("VICTORY_KEEP_VIEWS").is_some_and(|v| v == "0") {
+        out.push("The old-view hold is OFF: a streamed texture can show black for a frame while its upload lands. This is the comparison, not the default; remove the switch to turn the hold on.".into());
+    }
+    if sets.contains_key("VICTORY_HOST_WAVE") {
+        out.push(format!(
+            "VICTORY_HOST_WAVE={} overrides the card's own wave width. 32 is a diagnostic for the face network (two 32-lane halves); remove it to run the card's natural width.",
+            sets["VICTORY_HOST_WAVE"]
+        ));
+    }
+    if sets
+        .get("VICTORY_TEXTURE_NO_WAIT")
+        .is_some_and(|v| v == "1")
+        && hw.vendor != "nvidia"
+    {
+        out.push("Textures do not wait for their upload: a frame can show a texture black until it arrives. The AMD profiles set VICTORY_TEXTURE_NO_WAIT=0.".into());
+    }
+    if sets.get("VICTORY_TEXTURE_GUARD").is_some_and(|v| v == "0") {
+        out.push("Every uploaded texture is hashed at every check: the close comparison for flicker, not the normal profile. Remove it when the flicker is gone.".into());
+    }
+    if let Some(every) = setting_value(sets, "VICTORY_HEAP_RECHECK_EVERY") {
+        if every < 8 {
+            out.push(format!("Textures are rechecked every {every} frames: this is a diagnostic, and the hashing costs a frame every pass. The AMD profiles use 8 with 2,048 looks."));
+        }
+    }
     if sets.contains_key("VICTORY_JOIN_COPIES") {
         out.push(
             "Joined copies can crash the graphics driver; it did before on this project.".into(),

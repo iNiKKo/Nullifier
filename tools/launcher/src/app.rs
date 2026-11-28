@@ -685,7 +685,7 @@ impl App {
         run
     }
 
-    fn load_profile(&mut self, name: &str) {
+    pub(super) fn load_profile(&mut self, name: &str) {
         if let Some(profile) = self.profiles.iter().find(|p| p.name == name) {
             self.settings.profile = name.to_string();
             self.settings.sets = profile.sets.clone();
@@ -703,7 +703,7 @@ impl App {
         }
     }
 
-    fn profile(&self) -> Option<&Profile> {
+    pub(super) fn profile(&self) -> Option<&Profile> {
         self.profiles
             .iter()
             .find(|p| p.name == self.settings.profile)
