@@ -7,7 +7,7 @@
 # NULLIFIER_NO_LAUNCH=1 stops before opening the window.
 set -euo pipefail
 
-REPO="${NULLIFIER_REPO:-https://github.com/iNiKKo/Nullifier.git}"
+REPO="${NULLIFIER_REPO:-https://github.com/iNiKKo/victory-universal.git}"
 DIR="${NULLIFIER_DIR:-$HOME/Nullifier}"
 
 command -v git >/dev/null || { echo "git is required"; exit 1; }
@@ -25,10 +25,23 @@ echo "== building the fast graphics server (optional, several times faster)"
 ./tools/build-wineserver.sh || echo "   skipped; the launcher can build it later"
 
 echo "== building the launcher"
-if command -v cargo >/dev/null 2>&1; then
-  cargo build --release --manifest-path tools/launcher/Cargo.toml
+# setup.sh installs Rust with --no-modify-path, so it is not on PATH here:
+# use it directly instead of `Nullifier.sh`, which builds and then *starts*
+# the window (it opened once during the build and once at the end, and
+# NULLIFIER_NO_LAUNCH did not stop the first one; issue #102).
+CARGO="${CARGO:-}"
+if [ -z "$CARGO" ] && command -v cargo >/dev/null 2>&1; then
+  CARGO="$(command -v cargo)"
+elif [ -z "$CARGO" ] && [ -x "$HOME/.local/nullifier-toolchain/cargo/bin/cargo" ]; then
+  export RUSTUP_HOME="$HOME/.local/nullifier-toolchain/rustup"
+  export CARGO_HOME="$HOME/.local/nullifier-toolchain/cargo"
+  CARGO="$CARGO_HOME/bin/cargo"
+fi
+if [ -n "$CARGO" ]; then
+  "$CARGO" build --release --manifest-path tools/launcher/Cargo.toml
 else
-  ./Nullifier.sh >/dev/null 2>&1 || true
+  echo "Rust was not found: run ./tools/setup.sh once, then ./Nullifier.sh" >&2
+  exit 1
 fi
 
 echo
