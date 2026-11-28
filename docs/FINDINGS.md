@@ -2891,6 +2891,28 @@ reads into title memory are told to the texture pass, these writes are not.
 A watch on the pages of uploaded textures would tell of a write at once and
 cost no looks.
 
+## 3.42 The indirect-light estimate now builds on Wine (2026-11-28)
+
+The full estimate (`VICTORY_AMBIENT=1`, section 3.36) could not be built under
+Wine's `vkd3d-shader`: `KEEP` called `GetDimensions` on a typed
+`RWTexture2D<float3>` UAV (undefined there), `AIR` the same on
+`RWTexture3D<float3>`, and `RAISE` page-faulted the compiler on a
+cast-to-void expression statement. Three source changes remove all three:
+
+- `KEEP` and `AIR` take the image size from the cbuffer (`width`, `height`,
+  and a new `slices` word in place of the unused light-probe word) instead of
+  `GetDimensions` on the typed image.
+- The `(void)left;` / `(void)probe;` statements are gone; the compiler crashes
+  on either regardless of the variable.
+- The estimate's programs are built on every host, not only outside Wine.
+
+The unit test `ambient::tests::the_passes_build` now builds all six programs
+under Wine, and `VICTORY_AMBIENT=1` logs `role=Radiance` and `role=Resolve` in
+a world run. `VICTORY_AMBIENT=constant:<level>` still works as the cheaper
+mode. The remaining GI option is the title's own traced light: porting
+fxceless `9a9091d1`'s per-list memory sync is what makes the builder's 8-22 s
+frames go away (section 3.x, issue #60).
+
 ## 4. Switch matrix (same build, same scene class)
 
 | Config | Median | n | Removals |

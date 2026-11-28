@@ -33,10 +33,6 @@
 //!
 //! `VICTORY_AMBIENT_SHADE=<strength>,<radius in metres>` sets the creases.
 //!
-//! Under Wine the estimate cannot be built (its `KEEP` program uses a typed
-//! `float3` image the compiler rejects, and its `RAISE` program page-faults
-//! it); the constant mode is built there and is the one to use on Linux.
-//!
 //! The air of a room is lit by the same probes: without rays they hold the
 //! sky's light indoors too, a brown veil at sunset. `VICTORY_AMBIENT_AIR`
 //! bounds what the air scatters by a multiple of the light around.
@@ -191,15 +187,6 @@ fn frame_ms(role: Role) -> f32 {
 }
 
 /// Strength and radius of the creases' shade.
-/// Whether the host is Wine (Proton sets `WINEPREFIX`): its HLSL compiler
-/// cannot build the estimate's programs (see `SOURCE`).
-fn under_wine() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var_os("WINEPREFIX").is_some() || std::env::var_os("WINELOADERNOEXEC").is_some()
-    })
-}
-
 fn shade() -> [f32; 2] {
     static SET: OnceLock<[f32; 2]> = OnceLock::new();
     *SET.get_or_init(|| {
@@ -223,7 +210,7 @@ const SOURCE: &str = r#"
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
-    float follow; float most; float air; uint probe;
+    float follow; float most; float air; uint slices;
     float jump; float fresh; float dt;
 };
 Texture2D<float> depth : register(t0);
@@ -250,8 +237,7 @@ float3 seen(int2 p, float2 size) {
 RWTexture2D<float3> radiance : register(u0);
 [numthreads(8, 4, 1)]
 void keep(uint3 at : SV_DispatchThreadID) {
-    uint w, h;
-    radiance.GetDimensions(w, h);
+    uint w = width, h = height;
     float3 sum = 0;
     for (uint y = 0; y < 5; y++) for (uint x = 0; x < 5; x++) {
         uint2 p = uint2((float2(at.xy) + (float2(x, y) + 0.5) / 5.0) * float2(w, h) / float2(CX, CY));
@@ -327,8 +313,7 @@ RWTexture3D<float3> scattered : register(u0);
 // window the air outside may be as bright as the sky is).
 [numthreads(8, 8, 2)]
 void clear_air(uint3 at : SV_DispatchThreadID) {
-    uint w, h, d;
-    scattered.GetDimensions(w, h, d);
+    uint w = width, h = height, d = slices;
     if (at.x >= w || at.y >= h || at.z >= d) return;
     uint2 q = min(uint2((float2(at.xy) + 0.5) / float2(w, h) * float2(PX, PY)), uint2(PX - 1, PY - 1));
     uint at0 = (q.y * PX + q.x) * 3;
@@ -430,8 +415,6 @@ void raise(uint3 at : SV_DispatchThreadID) {
     // The light probe's sums (`crate::lightprobe` in the upstream fork) are
     // not collected here: Wine's HLSL compiler has no `InterlockedAdd` on a
     // byte-address buffer, and no probe reads the buffer in this tree.
-    (void)left;
-    (void)probe;
 }
 #endif
 "#;
@@ -449,7 +432,7 @@ const CONSTANT_SOURCE: &str = r#"
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
-    float follow; float most; float air; uint probe;
+    float follow; float most; float air; uint slices;
     float jump; float fresh; float dt;
 };
 Texture2D<float> depth : register(t0);
@@ -588,9 +571,9 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     // compiler can build (see `CONSTANT_SOURCE`).
     let raise_constant = pipeline(CONSTANT_SOURCE, s!("raise_constant"))?;
     let source = |part: &str| format!("#define {part}\n{SOURCE}");
-    // The estimate's programs are built only for the estimate, and not under
-    // Wine: vkd3d-shader fails on the KEEP program and page-faults on RAISE.
-    let estimate = matches!(set(), Set::Estimate(_)) && !under_wine();
+    // The estimate's programs are built for both modes: Wine's vkd3d-shader
+    // builds them once its typed-image dimensions and `(void)` casts are gone.
+    let estimate = true;
     let opt = |part: &str, entry| -> Option<ID3D12PipelineState> {
         estimate
             .then(|| pipeline(&source(part), entry))
@@ -698,8 +681,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[8] = follow(role).to_bits();
     words[9] = 4.0f32.to_bits();
     words[10] = air().to_bits();
-    // No light probe in this tree yet (the upstream fork's is another pass).
-    words[11] = 0;
+    // The depth of the air's volume (the light probe's slot upstream).
+    words[11] = views.slices;
     words[12] = settle().map_or(0.0, |s| s.jump).to_bits();
     words[13] = settle().map_or(0.0, |s| s.fresh).to_bits();
     words[14] = (frame_ms(role) / 1000.0).to_bits();
