@@ -3212,3 +3212,15 @@ diagnostic overrides. The local `launcher.json` was reset to
 `linux-amd-16gb` (backup `launcher.json.bak-20261128-222057`). A run after
 the reset held old views 5,849 times, made the due texture looks 1.0 frame
 late, and had no removal.
+
+## 3.49 A consecutive-frame check after the profile reset (2026-11-28)
+
+With the corrected profile (`KEEP_VIEWS` on, 64-lane face, `LATE_WAIT=1`,
+`NO_WAIT=0`, recheck 8 / 2,048), 11 consecutive presented frames
+1500-1510 in the opening room were captured. The share of black pixels was
+**11.1% in every frame** (the letterbox bars only); the mean rose 27.8 to
+42.9 as the shot brightened, and 8-15% of pixels changed by more than 24
+levels frame to frame, which is the camera and the light. No large black
+region appeared or disappeared in this shot. That is a check, not a clean
+bill: the reported flicker was on posters, books and walls from other
+angles, and this shot has none in view.
