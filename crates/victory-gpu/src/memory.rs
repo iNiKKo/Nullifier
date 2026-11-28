@@ -39,10 +39,22 @@
 //!
 //! shortcut: a copy that is numbered is kept for the rest of the run, and
 //! there are at most [`COPIES`] of them (4 MiB windows mostly: 4 GiB at
-//! most). Every dispatch of such a shader brings all numbered copies up to
-//! date and, if it can store, declares all of them written (the bytes are
-//! compared on the CPU afterwards, as for any unordered access view): a
-//! dirty-page mask written by the shader would bound both.
+//! most).
+//!
+//! **What a list brings up to date** (and, if its shader can store,
+//! declares written: the bytes are compared on the CPU afterwards, as for
+//! any unordered access view): once per list, the copies its own
+//! dispatches name, and every copy a shader reached through a pointer
+//! (numbered from a fault note: kept for every list). Every list used to
+//! bring ALL numbered copies up to date: the set only grows (1023 in 6 s
+//! of the structure builder), each list then snapshot, copied back and
+//! compared up to 4 GiB, the submitting thread never caught up, and the
+//! builder ran at 8-22 s a frame and crashed. `VICTORY_MEMORY_SYNC_ALL=1`:
+//! as before (all numbered copies).
+//! shortcut: a copy named by another list and reached here only through a
+//! pointer it reads is neither refreshed nor declared in this list (as a
+//! copy numbered by a later list always was): the card's copy keeps what
+//! it last had; a dirty-page mask written by the shader would close it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -80,6 +92,71 @@ struct Memory {
     frame: u64,
     /// Pages asked for this frame that are not the title's memory.
     refused: std::collections::HashSet<u64>,
+    /// Copies (index into `copies`) a shader reached through a pointer: a
+    /// fault note numbered or found them. Brought up to date in every list.
+    faulted: Vec<usize>,
+    /// The meter ([`Meter`]).
+    meter: Meter,
+}
+
+/// The cost of title memory by address, for the log: names by where they
+/// came from, copies numbered, and the bytes lists brought up to date.
+#[derive(Default)]
+struct Meter {
+    /// Names: root views, constant pairs, constants in 256-byte units,
+    /// fault notes, descriptor tables.
+    names: [u64; 5],
+    /// Of them, the ones that numbered a new copy.
+    new: [u64; 5],
+    /// Bytes of all numbered copies, and the largest.
+    bytes: u64,
+    largest: u64,
+    /// Since the last line: lists, copies brought up to date in them, their
+    /// bytes, of them declared written, frames.
+    lists: u64,
+    synced: u64,
+    synced_bytes: u64,
+    written_bytes: u64,
+    frames: u64,
+    /// The last line, and the copy count it was written at.
+    said: Option<std::time::Instant>,
+    said_copies: usize,
+}
+
+const VIEW: usize = 0;
+const PAIR: usize = 1;
+const UNITS: usize = 2;
+const FAULT: usize = 3;
+const TABLES: usize = 4;
+
+/// `VICTORY_MEMORY_SYNC_ALL=1`: every list brings all numbered copies up to
+/// date (the behavior before this port; see the module).
+fn sync_all() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_MEMORY_SYNC_ALL").is_some_and(|v| v == "1");
+        if on {
+            tracing::info!("title memory by address: every list brings all numbered copies up to date (VICTORY_MEMORY_SYNC_ALL=1)");
+        }
+        on
+    })
+}
+
+/// The copies a list brings up to date: the ones it named, those shaders
+/// reached through pointers (`faulted`), and those that became whole here
+/// (`grown`); sorted, once each, and copies there for their tables' pages
+/// only left out.
+fn chosen(named: &[usize], faulted: &[usize], grown: &[usize], kinds: &[Named]) -> Vec<usize> {
+    let mut out: Vec<usize> = named
+        .iter()
+        .chain(faulted)
+        .chain(grown)
+        .copied()
+        .filter(|&n| kinds[n] == Named::Whole)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// What a numbered copy is in the directory for.
@@ -91,8 +168,9 @@ enum Named {
     /// copy is declared written.
     Tables,
     /// A root view, a root constant or a shader's own pointer named it:
-    /// every page has its entry, and each dispatch brings all of it up to
-    /// date and, if it can store, declares all of it written.
+    /// every page has its entry, and a list that names it (or reaches it
+    /// through a pointer) brings all of it up to date and, if it can store,
+    /// declares all of it written.
     Whole,
 }
 
@@ -150,6 +228,8 @@ impl Memory {
             heaps: HashMap::new(),
             frame: u64::MAX,
             refused: Default::default(),
+            faulted: Vec::new(),
+            meter: Meter::default(),
         })
     }
 
@@ -187,45 +267,46 @@ impl Memory {
     }
 
     /// Gives the page of `address` its copy, if it has none and the memory
-    /// is the title's. `table`: the address is a descriptor table's, named
-    /// for its descriptors' dwords only ([`Named::Tables`]).
-    fn map(&mut self, address: u64, table: bool) {
+    /// is the title's, and returns the copy that holds the page (index into
+    /// `copies`), if one does. `table`: the address is a descriptor table's,
+    /// named for its descriptors' dwords only ([`Named::Tables`]).
+    /// `source`: where the address came from (the meter).
+    fn map(&mut self, address: u64, table: bool, source: usize) -> Option<usize> {
         let page = address / PAGE;
         // The last entry stays empty: addresses past the directory read it.
         if page >= u64::from(MEMORY_PAGES) - 1 {
-            return;
+            return None;
         }
+        self.meter.names[source] += 1;
         // SAFETY: inside the directory's mapping.
         let entry = unsafe { self.directory.1.add(page as usize * 2) };
         // SAFETY: as above.
         let held = unsafe { entry.read() };
         if held != 0 {
-            self.name_again(held as usize - 1, table);
-            return;
+            let n = held as usize - 1;
+            self.name_again(n, table);
+            return Some(n);
         }
         let start = page * PAGE;
         // A shader's pointer, or a constant taken for an address, may be
         // anything: only memory the title has.
         if self.refused.contains(&page) {
-            return;
+            return None;
         }
         if !crate::texture::committed(start as *const u8, PAGE as usize) {
             self.refused.insert(page);
-            return;
+            return None;
         }
         // The copy a root view at that address would get; a buffer that
         // ends inside the page is passed over for what holds all of it.
         let whole = |s: &Arc<Shadow>| s.offset_in(start).is_some_and(|_| s.left(start) >= PAGE);
-        let Some(shadow) = crate::shadow::find(start, 1)
+        let shadow = crate::shadow::find(start, 1)
             .filter(whole)
-            .or_else(|| crate::shadow::find(start, PAGE).filter(whole))
-        else {
-            return;
-        };
+            .or_else(|| crate::shadow::find(start, PAGE).filter(whole))?;
         // SAFETY: a live buffer.
         let flags = unsafe { shadow.buffer.GetDesc() }.Flags;
         if flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 == 0 {
-            return;
+            return None;
         }
         let n = match self.copies.iter().position(|c| Arc::ptr_eq(c, &shadow)) {
             Some(n) => {
@@ -237,6 +318,19 @@ impl Memory {
                 let n = self.copies.len() - 1;
                 let (named, all) = named_now(None, table);
                 self.named.push(named);
+                let len = shadow.span().1;
+                if len >= 64 << 20 {
+                    tracing::info!(
+                        n,
+                        start = format_args!("{:#x}", shadow.span().0),
+                        mb = len >> 20,
+                        source,
+                        "title memory by address: a big copy is numbered (source 0 view, 1 pair, 2 units, 3 fault, 4 table)"
+                    );
+                }
+                self.meter.new[source] += 1;
+                self.meter.bytes += len;
+                self.meter.largest = self.meter.largest.max(len);
                 // Every page the copy holds whole, not only the one asked
                 // for, unless it is a table's: the title's tables lie in
                 // its largest buffer, and with all of that buffer in the
@@ -252,7 +346,7 @@ impl Memory {
                 ONCE.call_once(|| {
                     tracing::warn!(COPIES, "title memory by address: no number left for another copy; its pages read zeros")
                 });
-                return;
+                return None;
             }
         };
         let offset = shadow.offset_in(start).unwrap_or(0);
@@ -262,6 +356,7 @@ impl Memory {
             entry.add(1).write_volatile(offset as u32);
             entry.write_volatile(n as u32 + 1);
         }
+        Some(n)
     }
 
     /// The pages shaders found empty since the last frame.
@@ -291,15 +386,66 @@ impl Memory {
             }
         }
         for page in pages {
-            self.map(u64::from(page) * PAGE, false);
+            // Reached through a pointer: kept up to date in every list.
+            if let Some(n) = self.map(u64::from(page) * PAGE, false, FAULT)
+                && !self.faulted.contains(&n)
+            {
+                self.faulted.push(n);
+            }
         }
     }
 
     /// What a dispatch names: the copy around `address` and the 4 MiB
-    /// after it.
-    fn name(&mut self, address: u64) {
-        self.map(address, false);
-        self.map((address & !(CELL - 1)) + CELL, false);
+    /// after it; the copies that hold them go into `named`.
+    fn name(&mut self, address: u64, source: usize, named: &mut Vec<usize>) {
+        named.extend(self.map(address, false, source));
+        named.extend(self.map((address & !(CELL - 1)) + CELL, false, source));
+    }
+
+    /// A line for the log every 5 s while shaders read title memory by
+    /// address, and at each doubling of the copies (from 64).
+    fn say(&mut self) {
+        let m = &mut self.meter;
+        let now = std::time::Instant::now();
+        let due = m
+            .said
+            .is_none_or(|at| now.duration_since(at).as_secs() >= 5);
+        let doubled = self.copies.len() >= 64 && self.copies.len() >= m.said_copies * 2;
+        if !due && !doubled {
+            return;
+        }
+        let per = |v: u64| v as f64 / m.frames.max(1) as f64;
+        let mb = |v: u64| v as f64 / (1 << 20) as f64;
+        tracing::info!(
+            "title memory by address: {} copies numbered ({:.0} MB, largest {:.1} MB), {} reached through pointers; names so far: views {} pairs {} units {} faults {} tables {}, of them numbering a copy: {} {} {} {} {}; per frame over the last {} frames: {:.1} lists brought {:.1} copies up to date, {:.1} MB, {:.1} MB of it declared written{}",
+            self.copies.len(),
+            mb(m.bytes),
+            mb(m.largest),
+            self.faulted.len(),
+            m.names[VIEW],
+            m.names[PAIR],
+            m.names[UNITS],
+            m.names[FAULT],
+            m.names[TABLES],
+            m.new[VIEW],
+            m.new[PAIR],
+            m.new[UNITS],
+            m.new[FAULT],
+            m.new[TABLES],
+            m.frames,
+            per(m.lists),
+            per(m.synced),
+            mb(m.synced_bytes) / m.frames.max(1) as f64,
+            mb(m.written_bytes) / m.frames.max(1) as f64,
+            if sync_all() {
+                " (VICTORY_MEMORY_SYNC_ALL=1: all copies)"
+            } else {
+                ""
+            }
+        );
+        m.said = Some(now);
+        m.said_copies = self.copies.len();
+        (m.lists, m.synced, m.synced_bytes, m.written_bytes, m.frames) = (0, 0, 0, 0, 0);
     }
 
     /// The copy that the page at `address` has its entry for.
@@ -317,9 +463,10 @@ impl Memory {
 /// Before a draw whose shader reads title memory by address: what its
 /// root arguments name gets its copies (`addresses`: its root views;
 /// `tables`: its descriptor tables; `constants`: its root constants, see
-/// the module). Every numbered copy has its view in `heap`'s run. A copy
-/// named whole is brought up to date when `list` is submitted (and, with
-/// `writes`, copied back after); of a copy named for tables only, the
+/// the module). Every numbered copy has its view in `heap`'s run. The
+/// copies this list names, those reached through pointers, and those that
+/// became whole here are brought up to date when `list` is submitted (and,
+/// with `writes`, copied back after); of a copy named for tables only, the
 /// tables' pages are. None if the host cannot hold it; the draw is then
 /// dropped.
 pub(crate) fn ready(
@@ -337,14 +484,19 @@ pub(crate) fn ready(
     let m = guard.as_mut()?;
     let frame = crate::frame::current();
     if m.frame != frame {
+        if m.frame != u64::MAX {
+            m.meter.frames += frame.saturating_sub(m.frame).max(1);
+        }
         m.frame = frame;
         m.refused.clear();
         m.take_faults();
+        m.say();
     }
     let numbered = m.copies.len();
     m.grown.clear();
+    let mut named = Vec::new();
     for &address in addresses {
-        m.name(address);
+        m.name(address, VIEW, &mut named);
     }
     // A table is named for its descriptors' dwords: the page it starts in
     // and the next.
@@ -353,7 +505,7 @@ pub(crate) fn ready(
     // the next frame on.
     for &table in tables {
         for page in table_pages(table) {
-            m.map(page, true);
+            named.extend(m.map(page, true, TABLES));
         }
     }
     // A title address in two constants (low dword, then bits 32 to 39), or
@@ -364,12 +516,14 @@ pub(crate) fn ready(
             && (1..=0xFF).contains(&high)
             && c >= 0x1_0000
         {
-            m.name(u64::from(c) | u64::from(high) << 32);
+            m.name(u64::from(c) | u64::from(high) << 32, PAIR, &mut named);
         }
         if c >= 0x0100_0000 {
-            m.name(u64::from(c) << 8);
+            m.name(u64::from(c) << 8, UNITS, &mut named);
         }
     }
+    // On time even when no frame is presented.
+    m.say();
     let key = std::ptr::from_ref(heap) as usize;
     let (base, made) = match m.heaps.get(&key) {
         Some(&run) => run,
@@ -385,27 +539,51 @@ pub(crate) fn ready(
         heap.raw_uav_at(base + 1 + n as u32, &shadow.buffer, 0, len);
     }
     m.heaps.insert(key, (base, m.copies.len() as u32));
-    // Once per list, and for copies numbered since: the builder alone
-    // dispatches hundreds of times a frame.
-    // shortcut: a copy another list numbers meanwhile is brought up to date
-    // by that list's submission, which may run after this one's.
+    // Each copy once per list: the builder alone dispatches hundreds of
+    // times a frame. Without the switch only the copies this dispatch names
+    // and those reached through pointers (see the module); a copy another
+    // list numbers meanwhile is brought up to date by that list's
+    // submission, which may run after this one's.
     const READ: usize = usize::MAX - 0x6d;
     const WRITE: usize = usize::MAX - 0x6e;
     // Below these: a table's page, once a list.
     const TABLE: usize = usize::MAX - 0x1_0000_0000;
     let first_read = list.first_use(READ);
     let first_write = writes && list.first_use(WRITE);
-    for (n, shadow) in m.copies.iter().enumerate() {
-        if m.named[n] == Named::Tables {
-            continue;
-        }
-        let new = n >= numbered || m.grown.contains(&n);
+    if first_read {
+        m.meter.lists += 1;
+    }
+    let sync = |shadow: &Arc<Shadow>, read: bool, write: bool, meter: &mut Meter| {
         let (start, len) = shadow.span();
-        if first_read || new {
+        if read {
             shadow.refresh(list, start, len);
+            meter.synced += 1;
+            meter.synced_bytes += len;
         }
-        if writes && (first_write || new) {
+        if write {
             shadow.gpu_writes(list, start, len);
+            meter.written_bytes += len;
+        }
+    };
+    if sync_all() {
+        for (n, shadow) in m.copies.iter().enumerate() {
+            if m.named[n] == Named::Tables {
+                continue;
+            }
+            let new = n >= numbered || m.grown.contains(&n);
+            let (read, write) = (first_read || new, writes && (first_write || new));
+            sync(shadow, read, write, &mut m.meter);
+        }
+    } else {
+        // Keys of this list's set of first uses: a copy's address with the
+        // low bits 1 (refreshed) and 2 (declared written); an `Arc`'s
+        // address is 8-aligned, as are the other keys of the set.
+        for n in chosen(&named, &m.faulted, &m.grown, &m.named) {
+            let shadow = &m.copies[n];
+            let at = Arc::as_ptr(shadow) as usize;
+            let read = list.first_use(at | 1);
+            let write = writes && list.first_use(at | 2);
+            sync(shadow, read, write, &mut m.meter);
         }
     }
     // Of a copy that is there for tables only: the tables' pages, read by
@@ -433,7 +611,7 @@ pub(crate) fn ready(
 
 #[cfg(test)]
 mod tests {
-    use super::{Named, PAGE, named_now, table_pages};
+    use super::{Named, PAGE, chosen, named_now, table_pages};
 
     /// A copy that only descriptor tables name is there for its tables; a
     /// root view, a constant or a shader's pointer makes it whole, once, and
@@ -448,6 +626,25 @@ mod tests {
         assert_eq!(named_now(Some(Named::Tables), false), (Named::Whole, true));
         assert_eq!(named_now(Some(Named::Whole), true), (Named::Whole, false));
         assert_eq!(named_now(Some(Named::Whole), false), (Named::Whole, false));
+    }
+
+    /// A list brings up to date only what it named, what shaders reached
+    /// through pointers, and copies that became whole here; once each. A
+    /// copy only a table names is left to the per-page table refresh.
+    #[test]
+    fn a_list_syncs_only_what_it_names_and_what_faults_reached() {
+        let kinds = [
+            Named::Tables,
+            Named::Whole,
+            Named::Whole,
+            Named::Whole,
+            Named::Whole,
+        ];
+        assert_eq!(chosen(&[3, 1, 1], &[2, 3], &[4], &kinds), [1, 2, 3, 4]);
+        // A copy no list names and no fault reaches is left alone.
+        assert_eq!(chosen(&[], &[], &[], &kinds), Vec::<usize>::new());
+        // A table's own copy is not brought whole by its pages.
+        assert_eq!(chosen(&[0], &[], &[], &kinds), Vec::<usize>::new());
     }
 
     /// A table is named by the page it starts in and the next one.
