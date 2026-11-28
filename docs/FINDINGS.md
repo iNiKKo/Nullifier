@@ -3068,3 +3068,77 @@ layer is only responsible for the first:
 
 The 16:9 splash and story art is cropped top and bottom rather than
 stretched, which is the same cover-fit choice and is expected.
+
+## 3.43 The console's own layout library, run under Wine (2026-11-28)
+
+The leaked GDK's `xg_xs.dll` exports `XGSuggestSwizzleMode`,
+`XGComputeTexture2DLayout` and `XGCreateTexture2DComputer`, and they run under
+Wine. Run against our layout code (512² BC7 10 mips, 2048² BC7 12, RGBA8,
+R9G9B9E5, D24S8, arrays, cubes, odd and tiny sizes, every mode), every mip and
+tail offset of the packed-mip/tiling maths matches byte for byte. Two rules
+did not:
+
+- **A UAV-only texture gets the XOR render mode.** `XGSuggestSwizzleMode`
+  returns `0x11b` (64KB_R_X) for `ALLOW_UNORDERED_ACCESS` alone, not only for
+  `ALLOW_RENDER_TARGET`. 2048² BC7 12 mips is 5,636,096 B / 64 KiB aligned on
+  the console, 5,595,136 / 4 KiB here: a streamed decompression target was
+  placed inside the next resource's last mips. Our detile then read the
+  neighbour (its contents change as it streams: flicker) or zeros once the
+  pool pages are unmapped (black). `texture_layout` and
+  `xg::suggested` now take the UAV flag, and `footprint` uses the console's
+  64 KiB alignment.
+- **Layouts 2 and 3 are modes, not "no layout".** `XG_PACKED_MIP_DESC` layout
+  2 is 64 KiB D and 3 is 64 KiB S; both fell into `None`, so `staging()`
+  refused them and the host copy was never filled (permanently black). Both
+  now map to their modes.
+
+The DirectStorage texture shuffle is a file-side permutation of already tiled
+bytes, not a GPU layout: the sample creates the texture at `0x100|swizzle`
+and runs its own unshuffle pass over the texture's memory. The title does not
+use DStorage swizzle modes (no failures known), so this is not our path.
+
+## 3.44 The official Scarlett compiler on f16 and the face (2026-11-28)
+
+The leaked `dxc.exe` (`HLSL Compiler for Scarlett`, 2610.2608.12522) runs
+under Wine and compiles test kernels with `-Fc` ISA. Two facts matter:
+
+- Scalar half arithmetic is promoted to f32 by default (and `mad` becomes one
+  `v_fma_mix_f32`); packed half2 (`v_pk_add_f16` and friends) rounds each half
+  to nearest even. Denormals are off on the console; `-denorm` changes
+  nothing.
+- `abs(half)` in a mix is `v_fma_mix_f32 ..., abs(sel_lo(v))`, and negation is
+  `-sel_lo(v)`: confirmed from the encoding (`neg_hi` bit 8 is abs, `neg` bit
+  29 is negate), so our `v_fma_mix` arm's reading is right.
+- A `Buffer<uint16_t>` whose bits are used as a half is a
+  `buffer_load_format_d16_x` consumed as the low half: the reverted
+  `halves.rs` (`read_only_as_halves`, no preserved-lane follow) is the
+  console's form.
+
+Two bugs came out of the comparison:
+
+- **SDWA sign extension** (upstream #3124, fxceless `58de9bf4`): `dst_unused 1`
+  with `WORD_0` copies bit 15 upward; a 16-bit `-1` written with sext came out
+  as `0x0000FFFF`. Ported into `write_half`.
+- **`VICTORY_F16_NEAREST=1` missed packed results**: `packed16` and the
+  `v_fma_mix*_f16` result called `legacyF32ToF16` directly, so half2 face
+  work kept the host's rounding even with the switch on. Both now use
+  `f16_nearest` when it is on; the switch is in the launcher and the shader
+  cache key.
+
+Neither is claimed to be the mouth distortion: the arithmetic difference is
+1 ULP, and the extract is bit-exact against the console. They are correctness
+fixes found with the compiler, not a visual confirmation.
+
+## 3.45 The structure builder's crash is not the memory sync (2026-11-28)
+
+The per-list memory sync (fxceless `9a9091d1`, ported) removes the 8-22 s
+frames: with `VICTORY_BVH_BUILDER=1` the builder itself runs in ~30 ms, and
+the meter shows single-digit copies per list instead of 1,023. The title still
+crashes 1-3 s after the builder starts, with or without
+`VICTORY_MEMORY_SYNC_ALL=1` and with the descriptor size bound in place
+(dwords 2 and 3, node count - 1, checked before a node read). With
+`VICTORY_BVH_QUARANTINE=1` (builder stores kept in the host copies) it does
+not crash in 25 s, so the corrupt data is the builder's output reaching title
+memory, not the sync. fxceless's status of 2026-11-27 reports the same crash
+at this base (30-40 s, with and without quarantine), so it is not a
+regression of the port. The builder stays off by default.
