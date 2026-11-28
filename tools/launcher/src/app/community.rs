@@ -75,7 +75,7 @@ impl App {
         self.status = "your settings are back".into();
     }
 
-    fn share_run(&mut self) -> Option<String> {
+    pub(super) fn share_run(&mut self) -> Option<String> {
         let Some(path) = self.log_path.clone() else {
             self.community_status = "No run log yet - play or measure once first.".into();
             return None;

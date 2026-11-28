@@ -68,7 +68,19 @@ impl App {
                     if ui.add(crate::widgets::secondary("Open Community", 130.0, 28.0)).clicked() {
                         self.tab = super::Tab::Community;
                     }
+                    if ui.add(crate::widgets::primary("Share last run", 130.0, 28.0)).clicked() {
+                        if let Some(markdown) = self.share_run() {
+                            ui.ctx().copy_text(markdown);
+                        }
+                    }
                 });
+                if !self.community_status.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&self.community_status)
+                            .small()
+                            .color(egui::Color32::from_rgb(160, 166, 178)),
+                    );
+                }
                 ui.horizontal(|ui| {
                     let busy = self.bench_running();
                     let playing = self.running();
