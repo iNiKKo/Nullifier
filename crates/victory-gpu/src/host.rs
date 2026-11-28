@@ -7198,6 +7198,20 @@ impl Meter {
                     "textures picked by index, looked at again after their upload: {same} looks found them unchanged, \
                      {changed} changed (uploaded again), {waiting} wait for a look"
                 );
+                let looks: Vec<u64> =
+                    crate::descriptor::host::RECHECK_STATS.iter().map(|n| n.load(Ordering::Relaxed)).collect();
+                tracing::info!(
+                    "the looks, since the start: {} of the schedule, made {:.1} frames after they were due on average \
+                     and {} at most; {} periodic (VICTORY_HEAP_RECHECK_EVERY); {:.1} ms a frame; changed textures \
+                     found by the schedule's looks, first to last: {:?}, by periodic looks: {}",
+                    looks[0],
+                    looks[2] as f64 / looks[0].max(1) as f64,
+                    looks[3],
+                    looks[1],
+                    looks[4] as f64 / 1e3 / crate::frame::current().max(1) as f64,
+                    &looks[5..looks.len() - 1],
+                    looks[looks.len() - 1]
+                );
                 let [queued, due, away, partly, oldest] =
                     [0, 1, 2, 3, 4].map(|i| crate::draw::HEAP_TEXTURES_QUEUE[i].load(Ordering::Relaxed));
                 let [same, parts, tails] =

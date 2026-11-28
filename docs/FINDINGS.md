@@ -2802,6 +2802,95 @@ texture pass may also spend `VICTORY_TEXTURE_QUEUE_MB` (1,024 on 16 GB) and
 second had left thousands of slots due (fxceless #106). A 200 s world run is
 stable at 11.4-11.6 fps; the unit test has the card-free and card-full cases.
 
+## 3.41 Uploaded textures that keep old contents: the looks after an upload (2026-11-28)
+
+**Found while looking at issue #65.** RTX 5080, Linux, the
+`linux-nvidia-16gb` profile. In the opening, in some runs, a lead's skin is
+pale, smooth and glossy for a whole shot ("almost like a wax figure"), with
+the face's shape, eyes and brows as they should be. What this section
+measures was found on the way and is a defect of its own. **It does not
+explain that look:** with the two switches below the look was there in two
+runs of three, as without them. The look is on one part of a character at a
+time: the head down to a seam at the base of the neck in one run, a hand in
+another, with the rest of the skin as it should be. Leaving passes out with
+`VICTORY_SKIP_PIPELINES` does not produce it either: without the
+`subsurfacescatter` programs the faces are as they should be; without the
+head's `CS_ReconstructBlendshapeNormals` the necks are dark; without
+`CS_BlendshapeTranslationsHSSGraphOutputExtract` the faces are missing;
+without `CS_ComputeStickyLips` or `ped_skin_processing:CS_SunTanClear`
+nothing visible changes. Its cause is open.
+
+**The defect.** A texture a shader picks by index is uploaded when its view
+is written, and its memory is looked at again 4, 16, 56, 176 and 576 frames
+later (`RECHECK_FRAMES`). After that it is not looked at unless
+`VICTORY_HEAP_RECHECK_EVERY` is set, which no profile did. The title
+rewrites the memory of textures it uploaded long before, in place, with no
+descriptor write and nothing from the runtime: at a change of scene in the
+opening about 230 textures of 5 to 10 MB at once. Their copies on the card
+then keep the old contents for the rest of the run.
+
+**The count.** `VICTORY_HEAP_RECHECK_AUDIT=<frames>` (diagnostics builds)
+compares every texture uploaded whole that is still listed, about 25,000 in
+the opening, with the title's memory every so many frames, and logs how many
+differ and how many of those have no look to come. It only counts; an audit
+takes about 135 ms. One 200 s run a row, audit every 128 frames, RTX 5080
+(driver 620.73.04), Proton Experimental with the built wineserver,
+`VICTORY_OUTPUT=2560x1440`, this change on `main` @ `71e8d26`:
+
+| switches | differ at an audit, median / most | of them with no look to come, at the last audit | the schedule's looks, frames after they were due, average / most | periodic looks | the looks, ms a frame |
+|---|---|---|---|---|---|
+| the profile as it was | 56 / 271 | 253 | 13.3 / 76 | 0 | 0.8 |
+| `VICTORY_HEAP_RECHECK_EVERY=32`, with the looks in the order of their due frames (the order before this change) | 18 / 126 | 0 | 40.4 / 76 | 253,467 | 0.8 |
+| `VICTORY_HEAP_RECHECK_EVERY=32` | 24 / 237 | 0 | 18.2 / 75 | 123,810 | 0.9 |
+| the profile as it was (second set) | 97 / 322 | 280 | 14.8 / 76 | 0 | 0.8 |
+| `VICTORY_HEAP_RECHECK_LOOKS=2048` | 107 / 332 | 308 | 0.2 / 4 | 0 | 1.0 |
+| `VICTORY_HEAP_RECHECK_EVERY=32` and `VICTORY_HEAP_RECHECK_LOOKS=2048` | 21 / 119 | 0 | 0.3 / 4 | 714,823 | 1.7 |
+
+Without periodic looks the textures with no look to come grow through the
+run: none in the first 60 s of the world, 40 to 95 from then on, and 250 to
+310 after the change of scene near the end. With periodic looks there are
+none at any audit.
+
+**The order of the looks.** With periodic looks every uploaded texture
+stays in the list, and a pass made 256 looks in the order of their due
+frames. The periodic looks that were due were always more than that, so the
+first look at a texture just uploaded, the one the title is most likely
+still filling, waited behind them: 40.4 frames on average against 13.3
+without the switch. A pass now takes three looks of the schedule, then one
+periodic look, and so on (18.2 frames).
+
+**The number of looks (`VICTORY_HEAP_RECHECK_LOOKS`).** A look took about
+3.5 µs in these runs, so 256 looks are under a millisecond, and it is their
+number, not the pass's 15 ms, that decides how often a texture is seen. With
+2,048 the schedule's looks are made in the frame they are due (0.2 to 0.3
+frames late on average, 4 at most), and with periodic looks every 32 frames each
+texture is looked at once in that time, for 1.7 to 1.8 ms a frame on a
+thread that records.
+
+**Frame rate.** Three rounds in turn, 200 s runs of one build, no audit,
+medians by 200 draws or more: 13.25 / 14.00 / 14.00 fps with the profile as
+it was and 12.70 / 14.20 / 14.40 with the two switches (n 30 to 31); no
+device removed. The best matches of the two arms' captures differ by a
+median of 1.3 to 1.9 (of 255), as two runs of one arm do (1.5 to 2.0).
+One more round after a rebase onto `main` @ `14b9af3`, the second arm with
+the two switches read from `launcher/profiles.json`: 14.60 against 13.90
+fps. Over the four rounds the arms overlap: 13.25 to 14.60 fps without the
+switches, 12.70 to 14.40 with them.
+
+**Not in a profile yet.** No profile sets the two switches. Not measured:
+AMD cards, Windows, NVIDIA cards under 16 GB, and scenes after the opening,
+where more textures are uploaded and the looks take more of a frame.
+
+**Still open.** A texture the title rewrites is drawn with its old contents
+until the next look finds it, 32 frames at most, and until its upload is
+through the queue: 12 to 26 textures differ at an audit in the steady parts
+of a run, and 119 at the change of scene. The fingerprint reads twelve
+pieces of 4 KiB of a texture over 48 KiB, so a change that falls between
+them is missed. What writes these textures is not hooked: the runtime's own
+reads into title memory are told to the texture pass, these writes are not.
+A watch on the pages of uploaded textures would tell of a write at once and
+cost no looks.
+
 ## 4. Switch matrix (same build, same scene class)
 
 | Config | Median | n | Removals |

@@ -1683,6 +1683,8 @@ impl State {
             HEAP_TEXTURES_RECHECKED[0].fetch_add(same, Ordering::Relaxed);
             HEAP_TEXTURES_RECHECKED[1].fetch_add(changed, Ordering::Relaxed);
             HEAP_TEXTURES_RECHECKED[2].store(waiting, Ordering::Relaxed);
+            // (diagnostics, `VICTORY_HEAP_RECHECK_AUDIT`)
+            host.texture_slots_audit(frame);
         }
         let (due, census) = host.texture_slots_due(frame, 4096);
         HEAP_TEXTURES_WAITING.store(census[0], Ordering::Relaxed);
