@@ -3175,3 +3175,16 @@ the crash that came 1–3 s after it started before (three runs), at about 1
 frame a second; title memory by address reached its 1,023-copy cap, 4.4 GB,
 with 17,890 fault notes. That is not fast enough to play, and ray-traced
 light is not claimed. Whether the face's mouth is right needs a picture.
+
+## 3.47 AMD texture recheck: every 8 frames with 2,048 looks a pass (2026-11-28)
+
+The AMD profiles looked at uploaded textures every 32 frames and a pass took
+256 looks. At 10-11 fps that is a ~3 s stale window, and the due queue was
+longer than 256: in a 130 s run with `VICTORY_HEAP_RECHECK_EVERY=8` and
+`VICTORY_HEAP_RECHECK_LOOKS=2048` the looks were made **0.3 frames after
+they were due on average, 6 at most**, for 1.4-1.5 ms a frame, at 10.2 fps
+(the same scene class as the 10.9-12 fps baseline; the recheck cost is inside
+the noise). `VICTORY_TEXTURE_GUARD=0` with the same settings was 7.7-8.8 fps
+and is not set. Both AMD Linux profiles now set 8 and 2,048. This shortens
+the window in which the title's in-place texture rewrites show old contents;
+whether it removes the visible flicker still needs a game run.
