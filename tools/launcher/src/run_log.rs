@@ -26,7 +26,21 @@ pub(crate) struct LastRun {
 }
 
 pub(crate) fn crash_count(text: &str) -> u32 {
-    let cards = crash_lines(text).len() as u32;
+    // The same removal is repeated by the layer, the launcher and the title
+    // in one second: count its code once per second, not once per line.
+    let mut seen = std::collections::BTreeSet::new();
+    for line in crash_lines(text) {
+        let clean = strip_ansi(line);
+        let at = clean.get(..19).unwrap_or("");
+        let code = clean
+            .split("device removed:")
+            .nth(1)
+            .and_then(|tail| tail.split(';').next())
+            .unwrap_or("")
+            .trim();
+        seen.insert((at.to_string(), code.to_string()));
+    }
+    let cards = seen.len() as u32;
     let title = text
         .lines()
         .map(strip_ansi)
@@ -295,6 +309,9 @@ mod tests {
         let words = explain_crash(text).expect("a summary");
         assert!(words.contains("0x887A0005"), "{words}");
         assert!(words.contains("driver reset"), "{words}");
+        // Two removals in different seconds are two crashes.
+        let later = format!("{text}ERROR 2026-11-28T20:00:02.000Z victory_gpu::host: host GPU device removed; device removed: 0x887A0005\n");
+        assert_eq!(crash_count(&later), 2);
     }
 
     #[test]
