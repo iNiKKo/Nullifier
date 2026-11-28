@@ -135,7 +135,17 @@ pub(crate) fn element(format: u32) -> Option<(u64, u64)> {
 /// A texture's layout in console memory, as the console's layout library
 /// gives it (`victory-hle`'s `xg` serves the same): the description's
 /// layout field is `0x100 | swizzle mode`, 1 linear, 0 the library's pick.
+/// Which console layout class each [`texture_layout`] call picked, since
+/// the start: sampled, depth, render target, UAV-only (the corrected rule),
+/// the tiled layout numbers 2 and 3, an explicit mode, linear, and none.
+pub(crate) static LAYOUTS: [std::sync::atomic::AtomicU64; 9] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 9];
+
 pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let count = |i: usize| {
+        LAYOUTS[i].fetch_add(1, Relaxed);
+    };
     use texture::{Dimension, Swizzle, TextureDesc};
     const TEXTURE_1D: u32 = 2;
     const TEXTURE_2D: u32 = 3;
@@ -149,22 +159,53 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
         _ => return None,
     };
     let swizzle = match desc.layout {
-        0 if dimension == Dimension::Tex1d => Swizzle::LINEAR,
-        0 if desc.flags & DEPTH != 0 => Swizzle::SW_64KB_Z_X,
+        0 if dimension == Dimension::Tex1d => {
+            count(7);
+            Swizzle::LINEAR
+        }
+        0 if desc.flags & DEPTH != 0 => {
+            count(1);
+            Swizzle::SW_64KB_Z_X
+        }
         // The console's library picks the XOR render mode for a texture
         // written through a UAV, even without a render-target flag: a
         // streamed texture the title decompresses into was sized and
         // placed with 64 KiB tiles here and 4 KiB tiles on the console.
-        0 if desc.flags & (RENDER_TARGET | UNORDERED) != 0 => Swizzle::SW_64KB_R_X,
-        0 => Swizzle::SW_4KB_S,
-        1 => Swizzle::LINEAR,
+        0 if desc.flags & (RENDER_TARGET | UNORDERED) != 0 => {
+            count(if desc.flags & UNORDERED != 0 && desc.flags & RENDER_TARGET == 0 {
+                3
+            } else {
+                2
+            });
+            Swizzle::SW_64KB_R_X
+        }
+        0 => {
+            count(0);
+            Swizzle::SW_4KB_S
+        }
+        1 => {
+            count(7);
+            Swizzle::LINEAR
+        }
         // `XG_PACKED_MIP_DESC` layout 2 is reserved/tiled (64 KiB D) and 3
         // is standard 64 KiB swizzle. They were "no console layout", so
         // their host copies were never filled and sampled black.
-        2 => Swizzle::SW_64KB_D,
-        3 => Swizzle::SW_64KB_S,
-        l if l & !0xff == 0x100 => Swizzle(l & 0xff),
-        _ => return None,
+        2 => {
+            count(4);
+            Swizzle::SW_64KB_D
+        }
+        3 => {
+            count(5);
+            Swizzle::SW_64KB_S
+        }
+        l if l & !0xff == 0x100 => {
+            count(6);
+            Swizzle(l & 0xff)
+        }
+        _ => {
+            count(8);
+            return None;
+        }
     };
     texture::Texture::new(&TextureDesc {
         dimension,

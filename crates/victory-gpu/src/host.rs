@@ -7203,6 +7203,19 @@ impl Meter {
                 "placed texture views: {} writes of another view of the texture a slot showed (it kept the old view until the new was made)",
                 crate::descriptor::host::KEPT_VIEWS.load(Ordering::Relaxed)
             );
+            let layouts: Vec<u64> = crate::resource::LAYOUTS
+                .iter()
+                .map(|n| n.load(Ordering::Relaxed))
+                .collect();
+            tracing::info!(
+                "console texture layouts picked: sampled {}, depth {}, render target {}, UAV-only {}, tiled 2 {}, standard 3 {}, explicit {}, linear {}, none {}",
+                layouts[0], layouts[1], layouts[2], layouts[3], layouts[4], layouts[5], layouts[6], layouts[7], layouts[8]
+            );
+            tracing::info!(
+                "16-bit results through SDWA: {} written, {} with the sign extension",
+                victory_shader::emit::SDWA_WRITES.load(Ordering::Relaxed),
+                victory_shader::emit::SDWA_SEXT.load(Ordering::Relaxed)
+            );
             {
                 let [same, changed, waiting] =
                     [0, 1, 2].map(|i| crate::draw::HEAP_TEXTURES_RECHECKED[i].load(Ordering::Relaxed));
@@ -7330,7 +7343,7 @@ impl Meter {
         let Some(caption) = &self.caption else { return };
         // The fork's name and build, shown after the title's own caption.
         // Bumped by hand: this tree commits often and never cuts releases.
-        const BUILD: &str = "v0.013";
+        const BUILD: &str = "v0.014";
         let text = format!(
             " | Nullifier {BUILD} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"
         );

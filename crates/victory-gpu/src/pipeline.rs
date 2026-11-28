@@ -182,6 +182,7 @@ impl Shader {
                         hash = %self.hash,
                         user_data = t.host.user_data.len(),
                         samplers = t.host.samplers.len(),
+                        half_views = ?t.host.half_views,
                         "shader translated"
                     ),
                     Err(e) => tracing::warn!(

@@ -1051,6 +1051,12 @@ fn f16_nearest_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_F16_NEAREST").is_some_and(|v| v == "1"))
 }
 
+/// 16-bit results written through SDWA, and of them how many with the sign
+/// extension (`dst_unused 1` on `WORD_0`): the face network's form, and the
+/// correction ported from upstream #3124.
+pub static SDWA_WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static SDWA_SEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[cfg(test)]
 thread_local! {
     /// A test's choice for [`f16_nearest_on`], for its thread only.
@@ -8068,6 +8074,11 @@ impl<'a> Lower<'a> {
     /// half, or its high half with op_sel bit 3 (or an SDWA WORD_1 select);
     /// the other half is kept (GFX10).
     fn write_half(&mut self, inst: &Inst, x: V, guard: Option<V>) -> Result<(), Why> {
+        if let Fields::Valu(v) = &inst.fields
+            && v.sdwa.is_some()
+        {
+            SDWA_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let Fields::Valu(v) = &inst.fields else {
             unreachable!()
         };
@@ -8086,7 +8097,10 @@ impl<'a> Lower<'a> {
             match (sd.dst_sel, sd.dst_unused) {
                 (4, 2) => {}
                 (5, 2) => high = true,
-                (4, 1) => (keep, sext) = (false, true),
+                (4, 1) => {
+                    (keep, sext) = (false, true);
+                    SDWA_SEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 (4, 0) | (6, 0..=2) => keep = false,
                 (5, 0 | 1) => (high, keep) = (true, false),
                 _ => return Err("an SDWA destination of a 16-bit operation"),
