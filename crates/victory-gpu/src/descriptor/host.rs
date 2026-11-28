@@ -160,10 +160,14 @@ impl Spans {
         let mut spans = self.overlapping(start, end);
         spans.retain(|span| {
             let same = span.0 == start && (span.1 == end || self.spans.get(span).is_some_and(|s| s.0 == *desc));
+            // The head block is the smaller of the two textures' own sizes:
+            // a 256-byte tint palette packed beside another must not stale it
+            // (fxceless #1284).
+            let head = HEAD.min(end - start).min(span.1 - span.0);
             !same
                 && (self.rule != Rule::Start
                     || span.0 == start
-                    || span.0.abs_diff(start) < HEAD)
+                    || span.0.abs_diff(start) < head)
         });
         spans
     }
@@ -3913,6 +3917,19 @@ void BY_FLOATS_OR_NOT(uint3 id : SV_DispatchThreadID) {
             spans.note(6, b + 0x800, b + 0x3000, &shape(b + 0x800, b + 0x3000), true),
             [2, 5]
         );
+    }
+
+    /// A tiny texture packed beside another does not stale it: the head
+    /// block is capped at the textures' own sizes.
+    #[test]
+    fn packed_small_textures_stay() {
+        let mut spans = Spans::default();
+        // Two 256-byte palettes 256 bytes apart.
+        assert!(spans.note(1, 0x1000, 0x1100, &shape(0x1000, 0x1100), true).is_empty());
+        assert!(spans.note(2, 0x1100, 0x1200, &shape(0x1100, 0x1200), true).is_empty());
+        assert!(spans.note(3, 0x1200, 0x1300, &shape(0x1200, 0x1300), true).is_empty());
+        // The same start replaces; a view inside the 256-byte head stales.
+        assert_eq!(spans.note(4, 0x1100, 0x1180, &shape(0x1100, 0x1180), true), [2]);
     }
 
     /// `VICTORY_STALE_TEXTURES=0`: a view that overlaps another is left out,
