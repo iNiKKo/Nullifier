@@ -18,7 +18,8 @@ case "${1:-}" in
     export MANGOHUD=1
     export VK_LAYER_PATH="$MANGO_LAYERS${VK_LAYER_PATH:+:$VK_LAYER_PATH}"
     export LD_LIBRARY_PATH="$MANGO_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    export MANGOHUD_CONFIGFILE="${MANGOHUD_CONFIGFILE:-$HOME/.config/MangoHud/MangoHud.conf}"
+    export MANGOHUD_CONFIGFILE="${MANGOHUD_CONFIGFILE:-$ROOT/tools/mangohud/MangoHud.conf}"
+    [ -f "$MANGOHUD_CONFIGFILE" ] || export MANGOHUD_CONFIGFILE="$HOME/.config/MangoHud/MangoHud.conf"
     echo "MangoHud overlay on; Shift+F12 hides/shows it." >&2
     exec "$ROOT/launcher/nullifier-launch.sh" "$@"
     ;;
