@@ -55,15 +55,20 @@ impl App {
 
             ui.add_space(4.0);
             card(ui, |ui| {
-                ui.strong("Benchmark");
+                ui.strong("Measure a run");
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new("Runs the game for 20 seconds with these settings and reports the frame rate. Takes about two minutes.")
+                        egui::RichText::new("The useful measurement is the one you share: play into the world, then press Share last run on Community. It sends the same frame lines to GitHub, with your settings. The 20 second check below is only local and publishes nothing.")
                             .small()
                             .color(egui::Color32::GRAY),
                     )
                     .wrap(),
                 );
+                ui.horizontal(|ui| {
+                    if ui.add(crate::widgets::secondary("Open Community", 130.0, 28.0)).clicked() {
+                        self.tab = super::Tab::Community;
+                    }
+                });
                 ui.horizontal(|ui| {
                     let busy = self.bench_running();
                     let playing = self.running();
@@ -93,6 +98,28 @@ impl App {
                             .color(egui::Color32::from_rgb(87, 199, 133)),
                     );
                 }
+            });
+
+            ui.add_space(4.0);
+            card(ui, |ui| {
+                ui.strong("Overlay and profilers");
+                let mut overlay = self.settings.overlay;
+                if ui
+                    .checkbox(&mut overlay, "In-game overlay (MangoHud)")
+                    .on_hover_text("FPS, frame-time graph, GPU/CPU load, VRAM and temperatures. Shift+F12 hides or shows it. Linux only.")
+                    .changed()
+                {
+                    self.settings.overlay = overlay;
+                    self.settings.save();
+                }
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("MangoHud is installed under ~/.local; RenderDoc 1.47 is in ~/.local/renderdoc. tools/profile.sh runs either one around the launcher.")
+                            .small()
+                            .color(egui::Color32::GRAY),
+                    )
+                    .wrap(),
+                );
             });
 
             ui.add_space(4.0);

@@ -59,6 +59,9 @@ pub(crate) struct Settings {
     /// `VICTORY_RENDER_SCALE`: 0.0 leaves the title's own 2/3.
     #[serde(default)]
     pub(crate) render_scale: f32,
+    /// Show the MangoHud overlay in the game (Linux; Shift+F12 toggles it).
+    #[serde(default)]
+    pub(crate) overlay: bool,
     #[serde(skip)]
     pub(crate) root: Option<PathBuf>,
     #[serde(skip)]
@@ -97,6 +100,7 @@ impl Default for Settings {
             community_notes: String::new(),
             output: String::new(),
             render_scale: 0.0,
+            overlay: false,
             root: None,
             reloaded_profile: false,
         }

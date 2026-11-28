@@ -625,6 +625,16 @@ impl App {
                     );
                 }
             });
+            if let Some(crash) = &run.crash {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(crash)
+                            .small()
+                            .color(egui::Color32::from_rgb(232, 179, 106)),
+                    )
+                    .wrap(),
+                );
+            }
             egui::Grid::new("last run")
                 .num_columns(2)
                 .spacing([18.0, 6.0])

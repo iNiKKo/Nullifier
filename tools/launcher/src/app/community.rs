@@ -6,7 +6,8 @@ use eframe::egui;
 
 use super::{App, Tab};
 use crate::board::{
-    date_of, fetch_board, game_label, sanitize_log, save_community, world_stats, CommunityEntry,
+    date_of, fetch_board, game_label, publish_board, sanitize_log, save_community, world_stats,
+    CommunityEntry,
 };
 use crate::hardware::vram_label;
 use crate::switches::settings_summary;
@@ -138,9 +139,16 @@ impl App {
         let notes = entry.notes.clone();
         let settings_line = entry.settings.clone();
         let hardware = entry.hardware.clone();
-        self.community.insert(0, entry);
+        self.community.insert(0, entry.clone());
         save_community(&self.community);
-        self.community_status = format!("Added {name}'s run; a share block is on the clipboard.");
+        // A share is only useful if the other side can see it: add it to the
+        // repository's board, commit that one file and push.
+        self.community_status = match publish_board(&entry) {
+            Ok(what) => format!("{what} A share block is also on the clipboard."),
+            Err(why) => format!(
+                "Added {name}'s run on this PC, but it did not reach GitHub: {why}. A share block is on the clipboard."
+            ),
+        };
         let json = serde_json::to_string_pretty(&CommunityEntry {
             name: name.clone(),
             version: LAYER_VERSION.to_string(),

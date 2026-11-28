@@ -3,8 +3,8 @@
 use eframe::egui;
 
 use super::App;
-use crate::switches::warnings;
-use crate::widgets::{card, number_info, page_header, switch_info, warnings_card};
+use crate::switches::{effective_limit, warnings};
+use crate::widgets::{card, number_info, page_header, status_badge, switch_info, warnings_card};
 
 impl App {
     pub(super) fn rendering(&mut self, ui: &mut egui::Ui) {
@@ -16,6 +16,7 @@ impl App {
         let warn = warnings(&self.settings, &self.hardware);
         warnings_card(ui, &warn);
         let mut info = None;
+        let limit_line = format!("Effective limit: {}", effective_limit(&self.settings));
         let mut render_scale = self.settings.render_scale;
         let mut display_changed = false;
         let mut frame_changed = false;
@@ -37,6 +38,7 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label("Render scale");
+                    status_badge(ui, "VICTORY_RENDER_SCALE");
                     let current = if render_scale > 0.0 {
                         "1.0 (native)"
                     } else {
@@ -75,6 +77,7 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label("Title frame rate");
+                    status_badge(ui, "VICTORY_FRAME_INTERVAL_MS");
                     let current = match sets
                         .get("VICTORY_FRAME_INTERVAL_MS")
                         .map(String::as_str)
@@ -129,6 +132,11 @@ impl App {
                         .color(egui::Color32::from_rgb(120, 126, 138)),
                     )
                     .wrap(),
+                );
+                ui.label(
+                    egui::RichText::new(&limit_line)
+                        .small()
+                        .color(egui::Color32::from_rgb(120, 126, 138)),
                 );
             });
             ui.add_space(4.0);

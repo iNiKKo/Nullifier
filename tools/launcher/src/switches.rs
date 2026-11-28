@@ -83,6 +83,99 @@ pub(crate) struct Desc {
     pub(crate) safe: &'static str,
 }
 
+/// A switch's testing state, shown as a small badge beside it: green check
+/// for measured and working, amber for known to do nothing, red for known
+/// broken or not wired up, grey for not tested yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tested {
+    Works,
+    NoEffect,
+    Broken,
+    Untested,
+}
+
+impl Tested {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Tested::Works => "tested and working",
+            Tested::NoEffect => "tested: no visible or measured effect",
+            Tested::Broken => "known not to work yet",
+            Tested::Untested => "not tested yet",
+        }
+    }
+}
+
+/// The measurement state of a switch or game setting. Kept beside the
+/// descriptions so the badge and the words cannot drift apart.
+pub(crate) fn tested(key: &str) -> Tested {
+    match key {
+        // Measured in runs and shipped in a profile.
+        "VICTORY_FPS_CAP"
+        | "VICTORY_VSYNC"
+        | "VICTORY_TEXTURE_BUDGET_MB"
+        | "VICTORY_TEXTURE_QUEUE_MB"
+        | "VICTORY_TEXTURE_QUEUE_MS"
+        | "VICTORY_CARD_BUFFERS_MB"
+        | "VICTORY_HEAP_RECHECK_EVERY"
+        | "VICTORY_KEEP_VIEWS"
+        | "VICTORY_TEXTURE_GUARD"
+        | "VICTORY_AMBIENT"
+        | "VICTORY_CARD_HASH_LANES"
+        | "VICTORY_WIDE_BACK"
+        | "VICTORY_LATE_WAIT"
+        | "VICTORY_F16_NEAREST"
+        | "VICTORY_THREAD_DISPATCH"
+        | "VICTORY_THREAD_MASK"
+        | "VICTORY_RENDER_SCALE"
+        | "VICTORY_FRAME_INTERVAL_MS"
+        | "gamma"
+        | "resolution"
+        | "width"
+        | "height" => Tested::Works,
+        // Measured to change nothing (docs/FINDINGS.md).
+        "motionBlur"
+        | "rtDynamicShadows"
+        | "rtLODLightShadows"
+        | "lodScale"
+        | "grassLod"
+        | "fsrQuality"
+        | "asyncComputeEnabled"
+        | "waterReflectionSSR"
+        | "shadowParticleShadows"
+        | "shadowAlphaTintedShadows"
+        | "graphicsQualityPreset" => Tested::NoEffect,
+        // Engine work still missing or too slow to use.
+        "VICTORY_BVH_BUILDER" | "ray_tracing" | "VICTORY_RAYS" => Tested::Broken,
+        _ => Tested::Untested,
+    }
+}
+
+/// More than the one-line description: what the switch changes, when it
+/// helps, what it costs, and what a measurement showed. `None` leaves the
+/// window's generic guidance.
+pub(crate) fn detail(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "VICTORY_TEXTURE_BUDGET_MB" => "This is a trigger, not a hard cap: past it the card's own free memory decides. On the RX 9070 XT a 4,096 MB cap refused new copies with 7.4 GB of VRAM still free, then shed 2.2 GB in one window and refilled - the black/textured/black cycle. 10,240 MB was stable at 11.4-11.6 fps on a 16 GB card. Never set it above the card's VRAM.",
+        "VICTORY_TEXTURE_QUEUE_MB" | "VICTORY_TEXTURE_QUEUE_MS" => "These bound one frame's texture work. At 11 fps a 1,000 ms budget is about eleven frames of streaming; a lower time keeps frames even but fills a new scene more slowly. They only matter while textures are arriving; steady play is not affected.",
+        "VICTORY_TEXTURE_NO_WAIT" => "Off (0) makes a draw wait for its texture, so a slot is never shown empty; on (1) shows the frame sooner and lets the texture arrive a few frames later, which is the black pop-in. On AMD the profiles set 0; the 150 s measurements were within noise on frame rate.",
+        "VICTORY_HEAP_RECHECK_EVERY" => "The title rewrites texture memory in place with no descriptor write. This many frames after the last look, an uploaded texture is hashed again and re-uploaded if it changed. 32 frames is about 0.5 s at 60 fps but about 3 s at 11 fps; 4 is the aggressive comparison for flicker, 600 the cheap one.",
+        "VICTORY_TEXTURE_GUARD" => "On, each texture is hashed every eighth frame (turning by address); 0 hashes every texture at every check. It is the closer comparison for a flicker that appears and disappears; the cost is a hash of the changed set.",
+        "VICTORY_KEEP_VIEWS" => "A slot keeps the old view of the same texture until the new upload's submission has finished, so it cannot read zeros for a frame. 0 is the old behaviour: null at once, black for a frame or more. This does not fix a texture whose memory is simply stale; that is HEAP_RECHECK_EVERY.",
+        "VICTORY_AMBIENT" => "A stand-in, not the title's rays: it estimates the light around the frame and lifts rooms the sun does not reach. 1 builds the estimate (about 0.5 if too bright); constant:<level> is a flat light and much cheaper. It does not produce ray-traced shadows or the title's probe values.",
+        "VICTORY_BVH_BUILDER" => "Runs the title's own structure builder and ray walkers. With the DispatchX thread-count fix it no longer crashes in the first seconds, but it is about 1 fps and reaches the 1,023-copy title-memory cap, so it is not playable. Leave off; the real-ray path is still work in progress.",
+        "VICTORY_F16_NEAREST" => "The console rounds every 16-bit float result to nearest even. Some hosts round toward zero. On, every scalar and packed f16 result is rounded the console's way, for about a dozen instructions per result; it is part of the shader cache key, so the first run retranslates.",
+        "VICTORY_THREAD_DISPATCH" => "DispatchX can count threads instead of groups (flag 0x20). The host now runs ceil(threads / group size) groups; 0 restores the old x-groups behaviour for an A/B. Every DispatchX call in a measured run set the flag, including XboxBvhBuilder's DecompressHeader.",
+        "VICTORY_THREAD_MASK" => "Programs without a group barrier stop the last group's surplus threads against the DispatchX thread count; 0 removes the prologue. This is the second half of the thread-count fix. It is on by default and part of the shader cache key.",
+        "VICTORY_LATE_WAIT" => "How many frames may be handed to the card ahead of the last. More hides submission latency; 2 and 3 have removed the device on Linux with an AMD card, so 0 or 1 there. 3 is measured with a 16 GB NVIDIA card and is what the Windows profiles use.",
+        "VICTORY_FPS_CAP" => "Nullifier's own present limit, in frames a second; 0 is unlimited. It acts after the title's frame, so it cannot make the title faster than its own clock. If the title frame interval asks for 30 fps and this asks for 60, the result is 30.",
+        "VICTORY_VSYNC" => "On waits for the display's refresh at the present; Adaptive behaves as on here. It adds display latency but removes tearing. With a cap, the lower of the two wins.",
+        "VICTORY_FRAME_INTERVAL_MS" => "Patches the title's own 30 fps clock. 16.667 asks for 60, 8.333 for 120, 0 for no wait. The world must reach the rate for it to matter, and the present cap still applies afterwards.",
+        "VICTORY_CARD_HASH_LANES" | "VICTORY_WIDE_BACK" | "VICTORY_BACK_OWN_VIEW" | "VICTORY_ALIAS_LAZY" => "Measured with a 16 GB NVIDIA card on Linux; not measured on AMD or Windows. They change how copies are checked and sent, not what is drawn. Leave at the profile's value; use 0 one at a time only when a picture is wrong.",
+        "gamma" => "The title's own gamma. It is one of the few settings.xml values confirmed to change the picture: tests saw the image brighten and darken. 15 is the default; 1-50 is the accepted range.",
+        _ => return None,
+    })
+}
+
 /// What a sensible value looks like, for fields that take a bare number.
 pub(crate) fn example(key: &str) -> Option<&'static str> {
     match key {
@@ -158,6 +251,9 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
     ("VICTORY_AMBIENT", "0"),
     ("VICTORY_F16_NEAREST", "0"),
+    ("VICTORY_THREAD_DISPATCH", "1"),
+    ("VICTORY_THREAD_MASK", "1"),
+    ("VICTORY_BVH_BUILDER", "0"),
     ("VICTORY_TEXTURE_GUARD", "0"),
     ("VICTORY_KEEP_VIEWS", "0"),
     ("VICTORY_VIEW_GUARD", "0"),
@@ -250,6 +346,21 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Do not wait for textures",
             "Show a frame without waiting for a texture upload. Faster; a texture can be black until it arrives. Off waits, which is slower but has no black pop-in.",
             "On. Turn it off only if textures look wrong.",
+        ),
+        "VICTORY_THREAD_DISPATCH" => d(
+            "DispatchX counts threads",
+            "Some console dispatches give a total thread count, not a group count. This runs the right number of groups; 0 is the old, 64-times-too-many behaviour for an A/B.",
+            "On. 0 only to reproduce the old result.",
+        ),
+        "VICTORY_THREAD_MASK" => d(
+            "Stop a dispatch's surplus threads",
+            "The last group of a thread-count dispatch stops the threads past the count, as the console does. 0 removes the guard for an A/B.",
+            "On. 0 only with THREAD_DISPATCH=0.",
+        ),
+        "VICTORY_BVH_BUILDER" => d(
+            "The title's own ray-tracing builder",
+            "Builds the structures the title's ray walkers read. It no longer crashes after the DispatchX thread-count fix, but it is about 1 fps and runs out of the 1,023 title-memory copies, so it is not playable. Off.",
+            "0. 1 only to measure the builder; expect about a frame a second.",
         ),
         "VICTORY_F16_NEAREST" => d(
             "Round 16-bit floats like the console",
@@ -420,6 +531,53 @@ pub(crate) fn warnings(settings: &Settings, hw: &Hardware) -> Vec<String> {
             "Relay 2 has crashed the driver before on Linux. If a run dies, set it to 0.".into(),
         );
     }
+    // Two limits that both act on the same present: the lower wins, and a
+    // user who sets one and forgets the other sees "nothing happened".
+    let cap = setting_value(sets, "VICTORY_FPS_CAP").unwrap_or(0);
+    let title_ms = sets
+        .get("VICTORY_FRAME_INTERVAL_MS")
+        .and_then(|v| v.parse::<f32>().ok());
+    if cap > 0 {
+        if let Some(ms) = title_ms {
+            if ms > 0.0 {
+                let title_fps = 1000.0 / ms;
+                if title_fps > cap as f32 + 0.5 {
+                    out.push(format!(
+                        "The title asks for {title_fps:.0} fps but Nullifier's frame cap is {cap}: the cap wins, so the game will run at {cap}. Raise the cap or clear it."
+                    ));
+                }
+            }
+        }
+    }
+    if sets.get("VICTORY_VSYNC").is_some_and(|v| v != "0") && cap > 0 {
+        out.push(format!("V-Sync is on and the frame cap is {cap}: both wait on the display, so the lower limit is what you see."));
+    }
+    // The two light paths are not additive.
+    let builder = sets.get("VICTORY_BVH_BUILDER").is_some_and(|v| v == "1");
+    let ambient = sets.get("VICTORY_AMBIENT").is_some_and(|v| v != "0");
+    if builder && ambient {
+        out.push("The ray-tracing builder and the indirect-light stand-in are both on: the stand-in is meant to replace the missing rays, not to add to them. Use one.".into());
+    }
+    if builder
+        && (sets
+            .get("VICTORY_THREAD_DISPATCH")
+            .is_some_and(|v| v == "0")
+            || sets.get("VICTORY_THREAD_MASK").is_some_and(|v| v == "0"))
+    {
+        out.push("The ray-tracing builder with the DispatchX thread fix turned off is the configuration that crashed 1-3 s after the builder started. Turn both thread switches back on or leave the builder off.".into());
+    }
+    // The card's budget is shared by the two pools.
+    if let (Some(budget), Some(buffers)) = (
+        setting_value(sets, "VICTORY_TEXTURE_BUDGET_MB"),
+        setting_value(sets, "VICTORY_CARD_BUFFERS_MB"),
+    ) {
+        if vram > 0 && budget + buffers > vram {
+            out.push(format!(
+                "Texture budget {budget} MB + world memory {buffers} MB is {} MB, more than your card's {vram} MB before the title's own targets. Lower one of them.",
+                budget + buffers
+            ));
+        }
+    }
     for key in sets.keys() {
         if key.starts_with("VICTORY_") && describe(key).is_none() {
             out.push(format!(
@@ -428,6 +586,30 @@ pub(crate) fn warnings(settings: &Settings, hw: &Hardware) -> Vec<String> {
         }
     }
     out
+}
+
+/// The frame rate the two controls together allow, in words, so a user can
+/// see which one is actually in charge.
+pub(crate) fn effective_limit(settings: &Settings) -> String {
+    let cap = settings
+        .sets
+        .get("VICTORY_FPS_CAP")
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+    let title = settings
+        .sets
+        .get("VICTORY_FRAME_INTERVAL_MS")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|ms| *ms > 0.0)
+        .map(|ms| 1000.0 / ms)
+        .unwrap_or(30.0);
+    match cap {
+        0 => format!("{title:.0} fps from the title's clock; no Nullifier cap"),
+        cap if title > cap as f32 + 0.5 => {
+            format!("{cap} fps: the Nullifier cap is lower than the title's {title:.0}")
+        }
+        _ => format!("{title:.0} fps: the title's clock is the lower limit"),
+    }
 }
 
 /// The warning for an output wider than 16:9, if that is what is asked for.

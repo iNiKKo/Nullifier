@@ -20,6 +20,107 @@ pub(crate) struct LastRun {
     pub(crate) heap_ms: Option<f32>,
     pub(crate) draws: Option<u32>,
     pub(crate) removals: u32,
+    /// What the first crash of the run was, in words: the error code, the
+    /// frame and memory it happened at, and the switches worth trying.
+    pub(crate) crash: Option<String>,
+}
+
+pub(crate) fn crash_count(text: &str) -> u32 {
+    let cards = crash_lines(text).len() as u32;
+    let title = text
+        .lines()
+        .map(strip_ansi)
+        .filter(|line| {
+            line.trim_start()
+                .starts_with("Nullifier: unhandled exception")
+        })
+        .count() as u32;
+    cards.max(title)
+}
+
+/// One crash, counted once even though the log names it on several lines
+/// (the layer's error, the launcher's failure line, the title's WER).
+pub(crate) fn crash_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(|line| line.trim_end())
+        .filter(|line| {
+            let l = line.to_ascii_lowercase();
+            (l.contains("error") && l.contains("host gpu device removed"))
+                || l.contains("error") && l.contains("device removed")
+        })
+        .collect()
+}
+
+/// The last frame and memory line before a crash, for its explanation.
+fn crash_context(text: &str, at: usize) -> (Option<&str>, Option<&str>) {
+    let mut frame = None;
+    let mut memory = None;
+    for line in text[..at].lines().rev().take(400) {
+        if frame.is_none() && line.contains(" ms/frame") {
+            frame = Some(line);
+        }
+        if memory.is_none() && line.contains("private") && line.contains(" MB") {
+            memory = Some(line);
+        }
+        if frame.is_some() && memory.is_some() {
+            break;
+        }
+    }
+    (frame, memory)
+}
+
+pub(crate) fn explain_crash(text: &str) -> Option<String> {
+    let lines = crash_lines(text);
+    if let Some(line) = lines.first() {
+        let clean = strip_ansi(line);
+        let at = text.find(line).unwrap_or(0);
+        let (frame, memory) = crash_context(text, at);
+        let code = clean
+            .split("device removed:")
+            .nth(1)
+            .and_then(|tail| tail.split(';').next())
+            .map(str::trim)
+            .unwrap_or("unknown code");
+        let ahead = clean
+            .split("after ")
+            .nth(1)
+            .and_then(|tail| tail.split(' ').next())
+            .unwrap_or("?");
+        let mut out =
+            format!("The graphics driver reset ({code}) after {ahead} submission(s) sent ahead.");
+        if let Some(frame) = frame {
+            let f = strip_ansi(frame);
+            if let Some((_, rest)) = f.split_once("host: ") {
+                out.push_str(&format!(
+                    " The last frame line: {}.",
+                    rest.chars().take(180).collect::<String>()
+                ));
+            }
+        }
+        if let Some(memory) = memory {
+            let m = strip_ansi(memory);
+            if let Some((_, rest)) = m.split_once("memory: ") {
+                out.push_str(&format!(
+                    " Memory at the time: {}.",
+                    rest.chars().take(160).collect::<String>()
+                ));
+            }
+        }
+        out.push_str(" A reset is usually a driver timeout, an overclock, or a very long frame; try VICTORY_LATE_WAIT=0, a lower texture budget, and no GPU overclock.");
+        return Some(out);
+    }
+    // A title crash rather than a card one.
+    let title = text
+        .lines()
+        .map(strip_ansi)
+        .rev()
+        .find(|line| line.contains("unhandled exception") || line.contains("panicked at"));
+    title.map(|line| {
+        format!(
+            "The game stopped itself: {}. The last pipeline and frame lines above say what was running; a shader that does not translate or a bad pointer in title memory are the usual causes.",
+            line.trim()
+        )
+    })
 }
 
 pub(crate) fn median_fps(mut values: Vec<f32>) -> Option<f32> {
@@ -184,6 +285,24 @@ pub(crate) fn strip_ansi(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_device_removal_is_one_crash_whatever_the_log_repeats() {
+        let text = "ERROR victory_gpu::host: host GPU device removed after 1 submissions sent ahead; device removed: 0x887A0005\n\
+                    Nullifier: host GPU failure: host GPU device removed after 1 submissions sent ahead; device removed: 0x887A0005\n\
+                    title: device removed\n";
+        assert_eq!(crash_count(text), 1);
+        let words = explain_crash(text).expect("a summary");
+        assert!(words.contains("0x887A0005"), "{words}");
+        assert!(words.contains("driver reset"), "{words}");
+    }
+
+    #[test]
+    fn a_title_crash_is_named_as_one() {
+        let text = "Nullifier: unhandled exception 0xc0000005 at ucrtbase.dll+0x171c6\n";
+        assert_eq!(crash_count(text), 1);
+        assert!(explain_crash(text).unwrap().contains("0xc0000005"));
+    }
 
     #[test]
     fn the_benchmark_waits_for_streaming_to_settle() {

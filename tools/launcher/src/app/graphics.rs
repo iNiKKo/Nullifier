@@ -9,8 +9,9 @@ use crate::game_settings::{
     load_game_settings, no_effect, section_title, GameSetting, GameSettings, DISPLAY_KEYS,
     GRAPHICS_KEYS, SHADOW_KEYS,
 };
-use crate::switches::example;
-use crate::widgets::{card, page_header, primary, secondary, section_header};
+use crate::switches::{effective_limit, example, warnings};
+use crate::widgets::warnings_card;
+use crate::widgets::{card, page_header, primary, secondary, section_header, status_badge};
 
 impl App {
     pub(super) fn game_page(&mut self, ui: &mut egui::Ui) {
@@ -19,6 +20,8 @@ impl App {
             "Graphics",
             "The game's own graphics settings, from its settings.xml. Close the game before changing them.",
         );
+        let warn = warnings(&self.settings, &self.hardware);
+        warnings_card(ui, &warn);
         egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(45, 38, 24))
             .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(120, 95, 45)))
@@ -35,9 +38,20 @@ impl App {
         let running = self.running();
         let mut reload = false;
         let mut advanced_open = self.game_advanced_open;
+        // The game may have started (or written settings) since the window
+        // opened: look again every few seconds, not just at startup.
+        if self.game.is_none()
+            && self
+                .game_checked_at
+                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(3))
+        {
+            self.game_checked_at = Some(std::time::Instant::now());
+            self.game = load_game_settings();
+        }
         let Some(game) = self.game.as_mut() else {
             card(ui, |ui| {
-                ui.label("Not found yet. Start the game once so it writes its settings, then press Refresh.");
+                ui.label("settings.xml has not been written yet. Start the game once, change one graphics setting there (or press Refresh), and it will appear here.");
+                ui.label(egui::RichText::new("The page also accepts settings.xml.bak or .reset when settings.xml is missing; Apply recreates settings.xml.").small().color(egui::Color32::GRAY));
                 if ui.button("Refresh").clicked() {
                     reload = true;
                 }
@@ -47,6 +61,7 @@ impl App {
             }
             return;
         };
+        let limit_line = format!("Effective limit: {}", effective_limit(&self.settings));
         let planned = &mut self.settings.planned;
         let mut reset = false;
         let mut confirm_reset = self.confirm_reset;
@@ -150,6 +165,7 @@ impl App {
                 section_header(ui, "Display");
                 ui.horizontal(|ui| {
                     ui.label("Resolution");
+                    status_badge(ui, "resolution");
                     ui.label(
                         egui::RichText::new("· applied by Nullifier")
                             .small()
@@ -198,6 +214,7 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     ui.label("V-Sync");
+                    status_badge(ui, "VICTORY_VSYNC");
                     ui.label(
                         egui::RichText::new("· applied by Nullifier")
                             .small()
@@ -245,6 +262,7 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     ui.label("Frame Rate Limit");
+                    status_badge(ui, "VICTORY_FPS_CAP");
                     ui.label(
                         egui::RichText::new("· applied by Nullifier")
                             .small()
@@ -280,6 +298,12 @@ impl App {
                         }
                     });
                 });
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(&limit_line)
+                        .small()
+                        .color(egui::Color32::from_rgb(120, 126, 138)),
+                );
                 ui.add_space(4.0);
                 render_pairs(ui, game, DISPLAY_KEYS);
                 ui.add(
@@ -446,6 +470,7 @@ fn game_row(ui: &mut egui::Ui, setting: &mut GameSetting) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(label_of(setting));
+        status_badge(ui, &setting.key);
         if let Some(eg) = example(&setting.key) {
             ui.label(
                 egui::RichText::new(format!("· {eg}"))

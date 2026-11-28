@@ -129,6 +129,38 @@ pub(crate) fn chip_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     )
 }
 
+/// A small round badge like the help button, but for the measurement
+/// state: a green check for tested and working, amber ! for no effect, red
+/// x for known broken, grey ? for untested.
+pub(crate) fn status_badge(ui: &mut egui::Ui, key: &str) {
+    use crate::switches::{tested, Tested};
+    let state = tested(key);
+    let (color, mark) = match state {
+        Tested::Works => (egui::Color32::from_rgb(87, 199, 133), "✓"),
+        Tested::NoEffect => (egui::Color32::from_rgb(232, 179, 74), "!"),
+        Tested::Broken => (egui::Color32::from_rgb(232, 106, 106), "✕"),
+        Tested::Untested => (egui::Color32::from_rgb(150, 156, 168), "?"),
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    ui.painter()
+        .circle_stroke(rect.center(), 8.0, egui::Stroke::new(1.3_f32, color));
+    if matches!(state, Tested::Works) {
+        ui.painter().circle_filled(
+            rect.center(),
+            6.4,
+            egui::Color32::from_rgba_unmultiplied(87, 199, 133, 38),
+        );
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        mark,
+        egui::FontId::proportional(10.5),
+        color,
+    );
+    response.on_hover_text(state.label());
+}
+
 pub(crate) fn help_button(ui: &mut egui::Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
     let color = if response.hovered() {
@@ -304,6 +336,7 @@ pub(crate) fn number_info(
             if desc.is_some() && help_button(ui).clicked() {
                 asked = Some(key.to_string());
             }
+            status_badge(ui, key);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add_sized(
@@ -386,6 +419,7 @@ pub(crate) fn switch_info(
             if desc.is_some() && help_button(ui).clicked() {
                 asked = Some(key.to_string());
             }
+            status_badge(ui, key);
         });
         if let Some(d) = &desc {
             ui.add(

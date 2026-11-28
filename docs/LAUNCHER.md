@@ -391,3 +391,40 @@ waits on this.
 | Runs but very slow | check for an LLM, then `--detect` and compare VRAM |
 | Under 1.5 fps on Linux with `wineserver` at a whole core | `--detect` says `wineserver  Proton's own, which searches a list for every view`: run `tools/build-wineserver.sh` |
 | `version mismatch` from wine at start | a server of another Wine is serving the prefix: stop it (`wineserver -k`), and build again if Proton was updated |
+
+## Overlay, profilers and shared runs
+
+**In-game overlay.** Tools → *Overlay and profilers* turns on MangoHud, built
+into `~/.local` on this machine. It shows frame rate, a frame-time graph, GPU
+and CPU load, temperatures, VRAM and RAM. `Shift+F12` hides or shows it while
+the game runs. The layer is passed through
+`MANGOHUD=1 VK_LAYER_PATH=~/.local/share/vulkan/implicit_layer.d` by the
+launcher; the configuration is `~/.config/MangoHud/MangoHud.conf`.
+
+**Frame capture and profiling.**
+```bash
+tools/profile.sh --overlay  --game <dir>   # MangoHud
+tools/profile.sh --renderdoc --game <dir>  # F12 captures a frame
+tools/profile.sh --perf 60                 # perf record; report at the end
+tools/profile.sh --install                 # where the tools are
+```
+RenderDoc 1.47 is unpacked at `~/.local/renderdoc`; captures land in
+`~/.local/share/renderdoc`. `perf` and `nvtop` are the system's.
+
+**Shared runs reach GitHub.** *Share last run* adds the sanitized entry to
+`community/leaderboard.json`, commits that one file and pushes the clone's
+current branch (`git push origin HEAD`). Other launchers fetch the same file
+from the repository's `main`. If the push fails (no remote, no credentials,
+or a dirty branch) the entry stays local and the launcher says why; the JSON
+block is still copied for a manual issue or PR. A unit test builds a temporary
+repository and bare remote and checks the entry arrives there.
+
+**Crash lines.** A crash is counted once even though the log names it on
+several lines. The Play page also explains the first one: the DXGI code, the
+frame line and host memory before it, and the switches to try; a title
+`unhandled exception` is named separately.
+
+**Badges.** The small round badge beside a setting is its measurement state:
+green check = tested and working, amber ! = tested with no measured effect,
+red x = known not to work yet, grey ? = not tested. The blue ? still opens the
+full explanation, which is longer than the one-line description.

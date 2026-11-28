@@ -5,7 +5,9 @@ use eframe::egui;
 
 use super::App;
 use crate::switches::{describe, example, readable_value, KNOWN_SWITCHES};
-use crate::widgets::{card, danger_remove, help_button, page_header, small_label};
+use crate::widgets::{
+    card, danger_remove, help_button, page_header, small_label, status_badge, warnings_card,
+};
 
 impl App {
     pub(super) fn advanced(&mut self, ui: &mut egui::Ui) {
@@ -14,6 +16,8 @@ impl App {
             "Advanced",
             "Exact settings and environment, for troubleshooting.",
         );
+        let warn = crate::switches::warnings(&self.settings, &self.hardware);
+        warnings_card(ui, &warn);
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 28.0;
             card(ui, |ui| {
@@ -93,6 +97,7 @@ impl App {
                                 if help_button(ui).clicked() {
                                     info = Some(key.clone());
                                 }
+                                status_badge(ui, &key);
                             } else {
                                 ui.label("");
                             }

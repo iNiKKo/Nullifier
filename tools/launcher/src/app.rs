@@ -55,6 +55,7 @@ pub(crate) struct App {
     new_value: String,
     pub(crate) info: Option<String>,
     game: Option<GameSettings>,
+    game_checked_at: Option<std::time::Instant>,
     log_open: bool,
     bench_start: Option<std::time::Instant>,
     bench_world: Option<std::time::Instant>,
@@ -190,6 +191,7 @@ impl App {
             new_value: String::new(),
             info: None,
             game: load_game_settings(),
+            game_checked_at: None,
             log_open: false,
             bench_start: None,
             bench_world: None,
@@ -550,7 +552,7 @@ impl App {
                 let mut sorted = values.clone();
                 let med = median(&mut sorted);
                 let p10 = percentile(&values, 0.1);
-                let crashes = slice.matches("device removed").count();
+                let crashes = crate::run_log::crash_count(slice);
                 let outcome = if crashes == 0 {
                     "no crashes".to_string()
                 } else {
@@ -618,7 +620,8 @@ impl App {
         let Some(text) = read_tail(path, 2 * 1024 * 1024) else {
             return run;
         };
-        run.removals = text.matches("device removed").count() as u32;
+        run.removals = crate::run_log::crash_count(&text);
+        run.crash = crate::run_log::explain_crash(&text);
         let mut world: Vec<f32> = Vec::new();
         let mut menus: Vec<f32> = Vec::new();
         let mut last_fps = None;
@@ -1052,9 +1055,29 @@ impl App {
                     ui.add_space(4.0);
                     match &desc {
                         Some(d) => {
+                            ui.label(egui::RichText::new("What it does").strong());
                             ui.label(d.plain);
+                            if let Some(more) = crate::switches::detail(&key) {
+                                ui.add_space(6.0);
+                                ui.label(egui::RichText::new("The detail").strong());
+                                ui.label(more);
+                            }
+                            if let Some(example) = crate::switches::example(&key) {
+                                ui.add_space(6.0);
+                                ui.label(egui::RichText::new("Values").strong());
+                                ui.label(example);
+                            }
                             ui.add_space(6.0);
                             ui.label(egui::RichText::new(format!("Safe: {}", d.safe)).small().color(egui::Color32::from_rgb(87, 199, 133)));
+                            ui.add_space(4.0);
+                            let state = crate::switches::tested(&key);
+                            let color = match state {
+                                crate::switches::Tested::Works => egui::Color32::from_rgb(87, 199, 133),
+                                crate::switches::Tested::NoEffect => egui::Color32::from_rgb(232, 179, 74),
+                                crate::switches::Tested::Broken => egui::Color32::from_rgb(232, 106, 106),
+                                crate::switches::Tested::Untested => egui::Color32::from_rgb(150, 156, 168),
+                            };
+                            ui.label(egui::RichText::new(format!("Status: {}", state.label())).small().color(color));
                         }
                         None => {
                             ui.label("This build does not document this switch. It is likely ignored, or reserved for a future version.");

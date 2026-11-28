@@ -88,7 +88,7 @@ pub(crate) fn save_community(entries: &[CommunityEntry]) {
 /// Where the published board lives (a file in the repository, served by
 /// GitHub's raw host: no token, no server, and edits are visible in git).
 const BOARD_URL: &str =
-    "https://raw.githubusercontent.com/iNiKKo/Nullifier/main/community/leaderboard.json";
+    "https://raw.githubusercontent.com/iNiKKo/victory-universal/main/community/leaderboard.json";
 
 pub(crate) fn fetch_board() -> Option<Vec<CommunityEntry>> {
     let url = std::env::var("NULLIFIER_BOARD_URL").unwrap_or_else(|_| BOARD_URL.to_string());
@@ -116,6 +116,88 @@ pub(crate) fn fetch_board() -> Option<Vec<CommunityEntry>> {
     board.retain(|entry| entry.name.len() <= 80 && entry.log.len() <= 200_000);
     board.truncate(500);
     Some(board)
+}
+
+/// The repository root: `NULLIFIER_ROOT`, the working directory, or one of
+/// its parents, with `community/leaderboard.json` in it.
+fn repo_root() -> Option<PathBuf> {
+    if let Some(root) = std::env::var_os("NULLIFIER_ROOT") {
+        let root = PathBuf::from(root);
+        if root.join("community/leaderboard.json").is_file() {
+            return Some(root);
+        }
+    }
+    let mut dir = std::env::current_dir().ok()?;
+    for _ in 0..6 {
+        if dir.join("community/leaderboard.json").is_file() {
+            return Some(dir);
+        }
+        dir = dir.parent()?.to_path_buf();
+    }
+    None
+}
+
+/// Adds `entry` to the repository's `community/leaderboard.json`, commits
+/// that one file and pushes the branch. This is the published board the
+/// launcher reads back: a share is visible to everyone with the repository.
+/// It uses the clone's own git remote (SSH key or credential helper): no
+/// token is kept in the launcher.
+pub(crate) fn publish_board(entry: &CommunityEntry) -> Result<String, String> {
+    let root = repo_root().ok_or_else(|| {
+        "no repository with community/leaderboard.json found (set NULLIFIER_ROOT)".to_string()
+    })?;
+    let path = root.join("community/leaderboard.json");
+    let mut board: Vec<CommunityEntry> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    // One entry per run: a repeated click does not add it twice.
+    if !board
+        .iter()
+        .any(|e| e.name == entry.name && e.when == entry.when)
+    {
+        let mut entry = entry.clone();
+        entry.remote = false;
+        board.insert(0, entry);
+    }
+    board.truncate(500);
+    let text = serde_json::to_string_pretty(&board).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    let run = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        } else {
+            Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    };
+    run(&["add", "community/leaderboard.json"])?;
+    // Nothing to commit (the same entry again) is not an error.
+    match run(&["commit", "-m", &format!("community: {}'s run", entry.name)]) {
+        Ok(_) => {}
+        Err(e) if e.contains("nothing to commit") || e.contains("no changes added") => {}
+        Err(e) => return Err(e),
+    }
+    let pushed = run(&["push", "origin", "HEAD"]);
+    match pushed {
+        Ok(_) => Ok(format!(
+            "Published to GitHub: {}'s run is in community/leaderboard.json.",
+            entry.name
+        )),
+        Err(e) => Err(format!(
+            "Saved and committed locally, but the push failed: {e}. The entry is in {} and goes up with your next push.",
+            path.display()
+        )),
+    }
 }
 
 pub(crate) fn date_of(epoch: u64) -> String {
@@ -334,6 +416,71 @@ INFO victory_gpu::host: 4.4 fps, 227.0 ms/frame (90.0 preparing: copies 70.0 ms 
         assert_eq!(world_stats(raw).0, None);
         let mixed = "INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame, 2 draws/frame\n                     INFO victory_gpu::host: 4.4 fps, 227.0 ms/frame, 3000 draws/frame\n";
         assert_eq!(world_stats(mixed).0, Some(4.4));
+    }
+
+    #[test]
+    fn a_shared_run_is_committed_and_pushed_to_the_board() {
+        use std::process::Command;
+        use std::sync::Mutex;
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("nullifier-board-{}", std::process::id()));
+        let remote = root.with_extension("remote.git");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&remote);
+        std::fs::create_dir_all(root.join("community")).unwrap();
+        std::fs::write(root.join("community/leaderboard.json"), "[]").unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "test@example"]);
+        git(&root, &["config", "user.name", "test"]);
+        git(&root, &["add", "community/leaderboard.json"]);
+        git(&root, &["commit", "-qm", "board"]);
+        git(
+            &std::env::temp_dir(),
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+        );
+        git(
+            &root,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        let mut entry = CommunityEntry::default();
+        entry.name = "tester".into();
+        entry.when = 42;
+        entry.log = "log".into();
+        let was = std::env::var_os("NULLIFIER_ROOT");
+        std::env::set_var("NULLIFIER_ROOT", &root);
+        let result = publish_board(&entry);
+        match was {
+            Some(v) => std::env::set_var("NULLIFIER_ROOT", v),
+            None => std::env::remove_var("NULLIFIER_ROOT"),
+        }
+        assert!(result.is_ok(), "{result:?}");
+        let text = std::fs::read_to_string(root.join("community/leaderboard.json")).unwrap();
+        let board: Vec<CommunityEntry> = serde_json::from_str(&text).unwrap();
+        assert_eq!(board.len(), 1);
+        assert_eq!(board[0].name, "tester");
+        // The bare remote has the commit: another launcher can fetch it.
+        let out = Command::new("git")
+            .args(["show", "HEAD:community/leaderboard.json"])
+            .current_dir(&remote)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("tester"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&remote);
     }
 
     #[test]

@@ -262,6 +262,19 @@ fi
 pgrep -x ollama >/dev/null 2>&1 && echo "warning: ollama is running and will share VRAM" >&2
 pgrep -x llama-server >/dev/null 2>&1 && echo "warning: llama-server is running and will share VRAM" >&2
 
+# ---------------- overlay ----------------
+if [ "${MANGOHUD:-0}" = 1 ]; then
+  if [ -d "$HOME/.local/lib/mangohud" ]; then
+    export VK_LAYER_PATH="$HOME/.local/share/vulkan/implicit_layer.d${VK_LAYER_PATH:+:$VK_LAYER_PATH}"
+    export LD_LIBRARY_PATH="$HOME/.local/lib/mangohud${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export MANGOHUD_CONFIGFILE="${MANGOHUD_CONFIGFILE:-$HOME/.config/MangoHud/MangoHud.conf}"
+    say "overlay" "MangoHud on (Shift+F12 hides/shows)"
+  else
+    echo "warning: MangoHud is not installed under ~/.local; run tools/profile.sh --install" >&2
+    unset MANGOHUD
+  fi
+fi
+
 # ---------------- go ----------------
 [ -n "$GAME" ] || { echo "need --game DIR (or VICTORY_GAME_DIR)" >&2; exit 2; }
 [ -d "$GAME" ] || { echo "not a directory: $GAME" >&2; exit 2; }

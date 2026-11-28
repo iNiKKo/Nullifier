@@ -56,8 +56,10 @@ fn newest_settings(roots: &[PathBuf]) -> Option<PathBuf> {
                 };
                 if kind.is_dir() {
                     stack.push((path, depth + 1));
-                } else if path.file_name().and_then(|n| n.to_str()) == Some("settings.xml")
-                    && dir.ends_with("storage/settings")
+                } else if matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("settings.xml" | "settings.xml.bak" | "settings.xml.reset")
+                ) && dir.ends_with("storage/settings")
                 {
                     if let Ok(meta) = entry.metadata() {
                         let when = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
@@ -75,6 +77,22 @@ fn newest_settings(roots: &[PathBuf]) -> Option<PathBuf> {
 pub(crate) fn load_game_settings() -> Option<GameSettings> {
     let path = find_game_settings()?;
     let text = std::fs::read_to_string(&path).ok()?;
+    // settings.xml itself can be missing after the game's own reset: its
+    // backup is the newest settings there are. Put it back under the name
+    // the game and this page both use, so Apply edits the real file.
+    if path.file_name().and_then(|n| n.to_str()) != Some("settings.xml") {
+        let wanted = path.with_file_name("settings.xml");
+        if !wanted.exists() && std::fs::copy(&path, &wanted).is_ok() {
+            let mut game = parse(wanted, &text);
+            game.note = format!(
+                "settings.xml was missing; restored it from {}.",
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("its backup")
+            );
+            return Some(game);
+        }
+    }
     Some(parse(path, &text))
 }
 
@@ -635,6 +653,17 @@ mod tests {
 
         stamp(&older, 3_000);
         assert_eq!(newest_settings(&[tmp.path().to_path_buf()]), Some(older));
+    }
+
+    #[test]
+    fn a_backup_is_found_when_settings_xml_is_gone() {
+        let tmp = TempDir::new("backup");
+        let backup = tmp.write("profile-a/storage/settings/settings.xml.bak", SAMPLE);
+        assert_eq!(
+            newest_settings(&[tmp.path().to_path_buf()]),
+            Some(backup),
+            "the launcher must show the backup when the game removed settings.xml"
+        );
     }
 
     #[test]

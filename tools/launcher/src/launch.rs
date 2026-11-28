@@ -110,6 +110,24 @@ pub(crate) fn launch_command(root: &Path, settings: &Settings, profile_file: &Pa
             cmd.env("VICTORY_MOUSE_BUTTONS", "0");
         }
     }
+    if settings.overlay {
+        // MangoHud reads this in the Vulkan loader; the layer itself is
+        // installed under the user's ~/.local (see tools/profile.sh).
+        cmd.env("MANGOHUD", "1");
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = std::path::PathBuf::from(home);
+            let lib = home.join(".local/lib/mangohud");
+            let layers = home.join(".local/share/vulkan/implicit_layer.d");
+            let mut paths = vec![lib];
+            if let Some(old) = std::env::var_os("LD_LIBRARY_PATH") {
+                paths.extend(std::env::split_paths(&old));
+            }
+            if let Ok(joined) = std::env::join_paths(paths) {
+                cmd.env("LD_LIBRARY_PATH", joined);
+            }
+            cmd.env("VK_LAYER_PATH", layers);
+        }
+    }
     for (k, v) in extra_env(settings) {
         cmd.env(k, v);
     }
