@@ -3142,3 +3142,36 @@ not crash in 25 s, so the corrupt data is the builder's output reaching title
 memory, not the sync. fxceless's status of 2026-11-27 reports the same crash
 at this base (30-40 s, with and without quarantine), so it is not a
 regression of the port. The builder stays off by default.
+
+## 3.46 DispatchX counted threads; the host ran 64 times the work (2026-11-28)
+
+**The largest correctness defect found so far.** `ID3D12GraphicsCommandList::DispatchX`
+takes a flags word, and `D3D12XBOX_DISPATCH_FLAG_USE_THREAD_DIMENSIONS` (0x20)
+says its counts are **total thread counts**, not thread-group counts. The host
+ignored the flags and dispatched x groups. Measured: every one of 51,502
+`DispatchX` calls in one run set 0x20; a builder dispatch of 1,606 threads of
+64 is 26 groups on the console and ran as 1,606 groups (102,784 threads)
+here, 64 times the work. A dispatch of 12 threads ran 768.
+
+The calls are not incidental: `4ddd6f9702fab2a7` is XboxBvhBuilder's
+`DecompressHeader` (its PDB is in the container), and two of the others load
+vertex indices as `buffer_load_ushort` and write them through `ds_write2` —
+the character/vertex path, not the far field.
+
+Fixed:
+- `State::dispatch_x` converts x to `ceil(x / group_threads)` groups and logs
+  the threads, group size and groups, once per pipeline
+  (`VICTORY_THREAD_DISPATCH=0` restores x groups).
+- The last group's surplus threads are stopped by a prologue the translator
+  adds to compute programs without a group barrier: `SV_DispatchThreadID.x`
+  against a host user-data dword (`emit::USER_THREADS`), set from the
+  requested count (`VICTORY_THREAD_MASK=0` turns it off). A plain `Dispatch`
+  leaves it all-ones.
+- `HostPipeline` keeps the compute stage's `numthreads` (parsed from the
+  container) for the conversion.
+
+**Result.** With `VICTORY_BVH_BUILDER=1`, the builder ran for 120 s without
+the crash that came 1–3 s after it started before (three runs), at about 1
+frame a second; title memory by address reached its 1,023-copy cap, 4.4 GB,
+with 17,890 fault notes. That is not fast enough to play, and ray-traced
+light is not claimed. Whether the face's mouth is right needs a picture.

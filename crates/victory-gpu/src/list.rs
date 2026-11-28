@@ -1313,11 +1313,30 @@ extern "system" fn driver_hint(_: This, _feature: u64, _value: u64) -> u64 {
     0
 }
 
-/// `DispatchX(x, y, z, flags)`: a dispatch with console flags, which the
-/// host has no use for (the ray-tracing builder dispatches this way).
-extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, _flags: u32) {
+/// `DispatchX` calls, those whose parameters are thread counts
+/// (`D3D12XBOX_DISPATCH_FLAG_USE_THREAD_DIMENSIONS`, 0x20), and the same
+/// with any other flag set.
+pub(crate) static DISPATCH_X: [std::sync::atomic::AtomicU64; 3] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// `DispatchX(x, y, z, flags)`: a dispatch with console flags. Without
+/// `USE_THREAD_DIMENSIONS` x, y, z are group counts and the flags do not
+/// change what runs; with it they are total thread counts, and the console
+/// runs ceil(x / threads) groups with the last group's surplus threads
+/// inactive. The host used to run x groups of every such dispatch.
+extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    DISPATCH_X[0].fetch_add(1, Relaxed);
+    if flags & 0x20 != 0 {
+        let n = DISPATCH_X[1].fetch_add(1, Relaxed);
+        if n < 8 {
+            tracing::info!(x, y, z, flags, "DispatchX in thread dimensions");
+        }
+    } else if flags & !0x20 != 0 {
+        DISPATCH_X[2].fetch_add(1, Relaxed);
+    }
     #[cfg(windows)]
-    state::dispatch(this, x, y, z);
+    state::dispatch_x(this, x, y, z, flags);
     #[cfg(not(windows))]
     {
         let _ = (this, x, y, z);
@@ -1585,6 +1604,12 @@ mod state {
     pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) {
         super::count_dispatch();
         with_state(this, |list, s| s.dispatch(list, x, y, z));
+    }
+    /// `DispatchX`: with `USE_THREAD_DIMENSIONS` the counts are threads, not
+    /// groups.
+    pub(super) extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
+        super::count_dispatch();
+        with_state(this, |list, s| s.dispatch_x(list, x, y, z, flags));
     }
     /// `DispatchMesh(x, y, z)` (the PC method of List6); the title's mesh
     /// programs take `x` groups only.

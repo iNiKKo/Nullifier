@@ -1042,6 +1042,13 @@ pub(super) fn with_local_waves<R>(f: impl FnOnce() -> R) -> R {
 /// the last place of a result that is not exact is then one lower than the console's).
 /// Off by default: it is exact but untried in a game run, and adds instructions to every
 /// such operation. The wave sum of 16-bit floats ([`Lower::half_sum`]) is always exact.
+/// `VICTORY_THREAD_MASK=0`: a `DispatchX` of thread counts runs its groups
+/// without the prologue that stops the last group's surplus threads.
+fn thread_mask() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_THREAD_MASK").is_none_or(|v| v != "0"))
+}
+
 fn f16_nearest_on() -> bool {
     #[cfg(test)]
     if let Some(on) = TEST_F16_NEAREST.get() {
@@ -2238,6 +2245,31 @@ impl<'a> Lower<'a> {
         if let Some(mesh) = self.s.mesh {
             self.mesh_prologue(mesh).map_err(|w| unsupported(0, w))?;
             self.block[order[0]] = Some(self.cur);
+        }
+        // A `DispatchX` with `USE_THREAD_DIMENSIONS` asks for so many
+        // threads, not groups: the last group's surplus threads do not run
+        // on the console. Programs without a group barrier take a guard at
+        // the entry that stops them; the host sets the count
+        // (`USER_THREADS`), and a plain dispatch leaves it at all-ones.
+        // (A barrier would wait for the stopped threads too.)
+        let barrier = p.blocks.iter().flat_map(|b| &b.insts).any(|i| i.name().contains("barrier"));
+        if self.s.mesh.is_none() && self.s.threads.is_some() && thread_mask() && !barrier {
+            let x = self.s.threads.expect("compute")[0];
+            let e = self.s.entry;
+            let zero = self.s.m.i32(0);
+            let i32t = self.s.t.i32;
+            let id = self.s.op(e, "threadId.i32", Attr::ReadNone, i32t, 93, &[zero]);
+            let group = self.s.m.i32(x);
+            let start = self.host_word(RootType::Other(super::shader::USER_GROUP_BASE), 0, 0);
+            let start = self.s.m.bin(e, Bin::Mul, start, group);
+            let id = self.s.m.bin(e, Bin::Add, id, start);
+            let most = self.host_word(RootType::Other(super::shader::USER_THREADS), 0, x);
+            let runs = self.s.m.cmp(e, pred::IULT, id, most);
+            let stop = self.abort_block();
+            let go = self.s.m.new_block();
+            self.s.m.terminate(e, Term::CondBr(runs, go, stop));
+            self.cur = go;
+            self.block[order[0]] = Some(go);
         }
         for &b in &order {
             self.cur = self.block[b].expect("reachable");

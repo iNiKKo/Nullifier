@@ -357,10 +357,38 @@ pub(crate) struct HostPipeline {
     pub(crate) rects: bool,
     /// Its shaders, for reports of slow submissions.
     pub(crate) name: String,
+    /// The compute stage's thread group size; `[0; 3]` for graphics or a
+    /// group size not parsed.
+    pub(crate) threads: [u32; 3],
     /// Its depth, stencil, cull and blend state in short, for the frame
     /// listing (empty for compute).
     #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     pub(crate) state: String,
+}
+
+/// The thread group size of a compute shader's container (`numthreads`),
+/// or zeros for a stage that is not compute or a container not parsed.
+fn compute_threads(shaders: &[Arc<Shader>]) -> [u32; 3] {
+    use victory_shader::{Container, FourCC};
+    let [shader] = shaders else {
+        return [0; 3];
+    };
+    let Ok(c) = Container::parse(&shader.container) else {
+        return [0; 3];
+    };
+    let Some(part) = c.part(FourCC::DXIL) else {
+        return [0; 3];
+    };
+    let Ok(programs) = victory_shader::native_programs(part.data) else {
+        return [0; 3];
+    };
+    programs
+        .first()
+        .and_then(|p| match &p.io {
+            victory_shader::native::StageIo::Cs(cs) => Some(cs.threads),
+            _ => None,
+        })
+        .unwrap_or([0; 3])
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -594,6 +622,7 @@ impl HostPipeline {
                 inputs: Vec::new(),
                 rects: false,
                 state: String::new(),
+                threads: compute_threads(shaders),
             });
         }
         let Some(g) = g else {
@@ -637,6 +666,7 @@ impl HostPipeline {
                 inputs: Vec::new(),
                 rects: false,
                 state: String::new(),
+                threads: [0; 3],
             });
         }
 
@@ -751,6 +781,7 @@ impl HostPipeline {
             slots: g.slots(),
             inputs: g.elements(),
             rects: rect_gs.is_some(),
+            threads: [0; 3],
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

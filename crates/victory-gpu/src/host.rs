@@ -7216,6 +7216,14 @@ impl Meter {
                 victory_shader::emit::SDWA_WRITES.load(Ordering::Relaxed),
                 victory_shader::emit::SDWA_SEXT.load(Ordering::Relaxed)
             );
+            let dx: Vec<u64> = crate::list::DISPATCH_X
+                .iter()
+                .map(|n| n.load(Ordering::Relaxed))
+                .collect();
+            tracing::info!(
+                "DispatchX: {} calls, {} in thread dimensions (0x20), {} with other flags",
+                dx[0], dx[1], dx[2]
+            );
             {
                 let [same, changed, waiting] =
                     [0, 1, 2].map(|i| crate::draw::HEAP_TEXTURES_RECHECKED[i].load(Ordering::Relaxed));
@@ -7343,7 +7351,7 @@ impl Meter {
         let Some(caption) = &self.caption else { return };
         // The fork's name and build, shown after the title's own caption.
         // Bumped by hand: this tree commits often and never cuts releases.
-        const BUILD: &str = "v0.014";
+        const BUILD: &str = "v0.015";
         let text = format!(
             " | Nullifier {BUILD} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"
         );

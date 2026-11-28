@@ -81,6 +81,10 @@ pub const USER_VIEW_BIAS: u32 = 0x103;
 /// parts, each with the groups before it here. Asked for by compute programs
 /// that are told the x number alone (the one-dimensional ones).
 pub const USER_GROUP_BASE: u32 = 0x104;
+/// `RootType::Other` code of a user-data dword the host sets: the threads
+/// in x a `DispatchX` with `USE_THREAD_DIMENSIONS` asked for (the whole
+/// count, not groups). The program's prologue stops the threads past it.
+pub const USER_THREADS: u32 = 0x106;
 
 /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
 pub(crate) mod flags {

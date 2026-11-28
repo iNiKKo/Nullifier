@@ -278,6 +278,10 @@ pub(crate) struct State {
     stencil: Option<u32>,
     /// The depth bounds the title set (the list's own are 0 to 1).
     bounds: Option<(f32, f32)>,
+    /// The thread count of the `DispatchX` being recorded
+    /// (`D3D12XBOX_DISPATCH_FLAG_USE_THREAD_DIMENSIONS`), for the
+    /// program's mask (`victory_shader::emit::USER_THREADS`).
+    thread_count: Option<u32>,
     /// The indirect records clamped last, if later draws may still read
     /// them ([`windows`]).
     window: Option<Window>,
@@ -853,11 +857,15 @@ impl State {
         memory: Option<&crate::memory::Ready>,
     ) -> u32 {
         use victory_shader::emit::{
-            USER_GROUP_BASE, USER_MEMORY_BASE, USER_TABLE_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
+            USER_GROUP_BASE, USER_MEMORY_BASE, USER_TABLE_ADDRESS, USER_THREADS, USER_VIEW_ADDRESS,
+            USER_VIEW_BIAS,
         };
         // Set between the parts of a large dispatch (`group_base`).
         if kind == USER_GROUP_BASE {
             return 0;
+        }
+        if kind == USER_THREADS {
+            return self.thread_count.unwrap_or(u32::MAX);
         }
         if kind == USER_MEMORY_BASE {
             return memory.map_or(0, |m| m.base);
@@ -1922,6 +1930,62 @@ impl State {
         if self.run.is_some() && self.may_store() {
             self.run = None;
         }
+    }
+
+    /// `DispatchX`: with `D3D12XBOX_DISPATCH_FLAG_USE_THREAD_DIMENSIONS`
+    /// (0x20) `x`, `y`, `z` are total thread counts; the console runs
+    /// ceil(x / threads) groups with the surplus threads of the last group
+    /// inactive. The host used to run x groups.
+    pub(crate) fn dispatch_x(&mut self, list: &HostList, x: u32, y: u32, z: u32, flags: u32) {
+        let asked = x;
+        let mut x = x;
+        if flags & 0x20 != 0 {
+            let (threads, name) = crate::pipeline::host_dispatch_pipeline(self.pipeline as This)
+                .map(|p| (p.threads, p.name.clone()))
+                .unwrap_or(([0; 3], String::new()));
+            // `x` is a total thread count, not a group count: the console
+            // runs ceil(x / threads) groups, with the last group's surplus
+            // threads inactive. Running x groups ran up to 64 times the
+            // title's work (a dispatch of 1,606 threads of 64 ran 102,784
+            // threads).
+            static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *ON.get_or_init(|| std::env::var_os("VICTORY_THREAD_DISPATCH").is_none_or(|v| v != "0")) {
+                let group = threads[0].max(1);
+                let groups = x.div_ceil(group);
+                static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+                let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+                if !seen.contains(&name) && seen.len() < 64 {
+                    seen.push(name.clone());
+                    tracing::info!(
+                        threads = x,
+                        group,
+                        groups,
+                        flags,
+                        pipeline = %name,
+                        "DispatchX counts threads: run in groups"
+                    );
+                }
+                x = groups;
+                self.thread_count = Some(asked);
+            } else {
+                static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+                let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+                if !seen.contains(&name) && seen.len() < 64 {
+                    seen.push(name.clone());
+                    tracing::info!(
+                        x,
+                        y,
+                        z,
+                        flags,
+                        threads = ?threads,
+                        pipeline = %name,
+                        "DispatchX in thread dimensions (VICTORY_THREAD_DISPATCH=0: as groups)"
+                    );
+                }
+            }
+        }
+        self.dispatch(list, x, y, z);
+        self.thread_count = None;
     }
 
     /// Runs a dispatch on the host.
