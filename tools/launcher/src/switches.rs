@@ -95,6 +95,7 @@ pub(crate) fn example(key: &str) -> Option<&'static str> {
         "VICTORY_SYNC_GROUPED" | "VICTORY_FILL_AHEAD" | "VICTORY_CULL_RANGES" => Some("1"),
         "VICTORY_HEAP_RECHECK_EVERY" => Some("300, 600 or 1200 (frames)"),
         "VICTORY_AMBIENT" => Some("1 for the estimate, constant:0.5 for a flat light"),
+        "VICTORY_F16_NEAREST" => Some("1 = round 16-bit float results as the console does"),
         "VICTORY_LATE_WAIT" => Some("0 to 3"),
         "VICTORY_CARD_REHASH_RUNS" => Some("0, 1 or 2"),
         "VICTORY_INDIRECT_RUNS" | "VICTORY_INDIRECT_WINDOW" | "VICTORY_RELAY_QUEUE" => Some("1"),
@@ -156,6 +157,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_SYNC_GROUPED", "1"),
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
     ("VICTORY_AMBIENT", "0"),
+    ("VICTORY_F16_NEAREST", "0"),
     ("VICTORY_TEXTURE_GUARD", "0"),
     ("VICTORY_KEEP_VIEWS", "0"),
     ("VICTORY_VIEW_GUARD", "0"),
@@ -248,6 +250,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Do not wait for textures",
             "Show a frame without waiting for a texture upload. Faster; a texture can be black until it arrives. Off waits, which is slower but has no black pop-in.",
             "On. Turn it off only if textures look wrong.",
+        ),
+        "VICTORY_F16_NEAREST" => d(
+            "Round 16-bit floats like the console",
+            "The console rounds every 16-bit float result to nearest even; the host's conversion may round toward zero (NVIDIA's does). On, every f16 result (scalar and packed) is rounded exactly as the console's is, at about a dozen instructions per result.",
+            "Off. Turn it on to compare a face or clothing defect that only one card shows.",
         ),
         "VICTORY_AMBIENT" => d(
             "Indirect light without rays",
