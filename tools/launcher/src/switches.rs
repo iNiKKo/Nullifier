@@ -94,6 +94,7 @@ pub(crate) fn example(key: &str) -> Option<&'static str> {
         "VICTORY_CARD_BUFFERS_MIN_KB" => Some("64 (KiB): every buffer"),
         "VICTORY_SYNC_GROUPED" | "VICTORY_FILL_AHEAD" | "VICTORY_CULL_RANGES" => Some("1"),
         "VICTORY_HEAP_RECHECK_EVERY" => Some("300, 600 or 1200 (frames)"),
+        "VICTORY_AMBIENT" => Some("1 for the estimate, constant:0.5 for a flat light"),
         "VICTORY_LATE_WAIT" => Some("0 to 3"),
         "VICTORY_CARD_REHASH_RUNS" => Some("0, 1 or 2"),
         "VICTORY_INDIRECT_RUNS" | "VICTORY_INDIRECT_WINDOW" | "VICTORY_RELAY_QUEUE" => Some("1"),
@@ -154,6 +155,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
     ("VICTORY_SYNC_GROUPED", "1"),
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
+    ("VICTORY_AMBIENT", "0"),
     ("VICTORY_TEXTURE_GUARD", "0"),
     ("VICTORY_KEEP_VIEWS", "0"),
     ("VICTORY_VIEW_GUARD", "0"),
@@ -246,6 +248,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Do not wait for textures",
             "Show a frame without waiting for a texture upload. Faster; a texture can be black until it arrives. Off waits, which is slower but has no black pop-in.",
             "On. Turn it off only if textures look wrong.",
+        ),
+        "VICTORY_AMBIENT" => d(
+            "Indirect light without rays",
+            "Estimates the light around from the frame and lifts rooms the sun does not reach; without it those rooms are black. constant:<level> is a flat light instead of the estimate.",
+            "1 is the estimate (about 0.5 if it is too bright); constant:0.5 the flat light; 0 off.",
         ),
         "VICTORY_HEAP_RECHECK_EVERY" => d(
             "Look at streamed textures again",
