@@ -188,10 +188,16 @@ if ($Detect) {
 if (-not $Game)        { Write-Error "need -Game DIR (or VICTORY_GAME_DIR)"; exit 2 }
 if (-not (Test-Path -LiteralPath $Game -PathType Container)) { Write-Error "not a directory: $Game"; exit 2 }
 if (-not $Bin) {
+  # This tree builds the VIctory-NVIDIA engine (`victory.exe`); the old name
+  # is still accepted so a tree with both runs the new one first.
+  $nativeE  = Join-Path $Root "target\release\victory.exe"
+  $diagE    = Join-Path $Root "target\x86_64-pc-windows-msvc\diag\victory.exe"
   $native   = Join-Path $Root "target\release\nullifier.exe"
   $diagHost = Join-Path $Root "target\diag\nullifier.exe"
   $diag     = Join-Path $Root "target\x86_64-pc-windows-msvc\diag\nullifier.exe"
+  if (Test-Path -LiteralPath $nativeE -PathType Leaf) { $Bin = $nativeE }
   if (Test-Path -LiteralPath $native -PathType Leaf) { $Bin = $native }
+  elseif (Test-Path -LiteralPath $diagE -PathType Leaf) { $Bin = $diagE }
   else {
     $hostBuilt  = Test-Path -LiteralPath $diagHost -PathType Leaf
     $crossBuilt = Test-Path -LiteralPath $diag -PathType Leaf
@@ -213,6 +219,28 @@ $exe = Join-Path $Game $TitleExe
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Write-Error "title exe not found: $exe"; exit 2 }
 
 Write-Host ("profile {0}: engine {1}, running {2}" -f $chosen.name, $Bin, $exe)
-$argv = @("run", $exe, "--execute") + $Passthru
+
+# victory play takes the profile as --set (its own play settings are applied
+# first, so these win). DLSS and frame generation stay off unless the profile
+# asks: frame-generation readiness costs frame rate, and DLSS needs NVIDIA's
+# files.
+$setArgs = @()
+foreach ($k in $sets.Keys) {
+  if ($k -like "VICTORY_*") { $setArgs += @("--set", ("{0}={1}" -f $k, $sets[$k])) }
+}
+$dlssArgs = @("--dlss", "off")
+if ($sets["VICTORY_DLSS"] -in @("1", "on", "true")) {
+  $mode = if ($sets["VICTORY_DLSS_MODE"]) { $sets["VICTORY_DLSS_MODE"] } else { "quality" }
+  $dlssArgs = @("--dlss", $mode)
+}
+$fgArgs = @("--no-framegen-ready")
+if ($sets["VICTORY_FRAMEGEN_X"] -and [int]$sets["VICTORY_FRAMEGEN_X"] -ge 2) {
+  $fgArgs = @("--framegen", [string]$sets["VICTORY_FRAMEGEN_X"])
+}
+$fpsArgs = @("--fps", "1000")
+if ($sets["VICTORY_FPS_CAP"] -and [int]$sets["VICTORY_FPS_CAP"] -gt 0) {
+  $fpsArgs = @("--fps", [string]$sets["VICTORY_FPS_CAP"])
+}
+$argv = @("play", $exe) + $dlssArgs + $fgArgs + $fpsArgs + $setArgs + $Passthru
 & $Bin @argv
 exit $LASTEXITCODE
