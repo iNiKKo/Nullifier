@@ -24,10 +24,12 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::Interface;
 
 /// About 2 ms at full clocks: 500 sends a second.
+/// The root signature is made here (one unordered access view), as the
+/// indirect-argument clamp's is: a shader's embedded one is not a serialized
+/// root signature, and passing the shader blob to `CreateRootSignature`
+/// failed with E_FAIL under Wine.
 const COUNT: &str = r#"
-#define RS "UAV(u0)"
 RWByteAddressBuffer sum : register(u0);
-[RootSignature(RS)]
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     uint x = id.x;
@@ -175,11 +177,17 @@ fn run(device: &ID3D12Device, wanted: &dyn Fn() -> bool) -> windows::core::Resul
         windows::core::s!("main"),
         windows::core::s!("cs_5_1"),
     )?;
-    // SAFETY: plain object creation; the code lives through the calls, the
-    // root signature is inside it. Two closed lists, sent in turn, whose
-    // objects live until what was sent last has run.
+    let root = super::root_signature_from_params(
+        device,
+        &[super::root_param_descriptor(
+            D3D12_ROOT_PARAMETER_TYPE_UAV,
+            0,
+        )],
+    )?;
+    // SAFETY: plain object creation; the code lives through the calls, and
+    // the root signature outlives the lists. Two closed lists, sent in turn,
+    // whose objects live until what was sent last has run.
     unsafe {
-        let root: ID3D12RootSignature = device.CreateRootSignature(0, &code)?;
         let pso: ID3D12PipelineState =
             device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
