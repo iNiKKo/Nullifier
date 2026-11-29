@@ -644,12 +644,13 @@ pub fn XAsyncGetResultSize(block: *mut AsyncBlock, out: *mut usize) -> HRESULT {
     hr
 }
 
-/// Asks the provider to cancel; the call fails with `E_ABORT` unless the
-/// provider completed it first.
+/// Asks the provider to cancel. The provider completes the call - with
+/// `E_ABORT` when it managed to stop its work - and only then is its state
+/// cleaned up: completing here freed the state of a call whose work was still
+/// running (#91). A provider that cannot stop its work completes it as usual.
 pub fn XAsyncCancel(block: *mut AsyncBlock) {
     if let Some(call) = call(block) {
         call.provider(OP_CANCEL, block, 0, std::ptr::null_mut());
-        XAsyncComplete(block, E_ABORT, 0);
     }
 }
 
@@ -760,7 +761,8 @@ pub fn pending_with(
     identity: *const c_void,
     work: impl FnOnce() -> Result<Vec<u8>, HRESULT> + Send + 'static,
 ) -> HRESULT {
-    type Data = Mutex<(Option<Box<dyn FnOnce() -> Result<Vec<u8>, HRESULT> + Send>>, Vec<u8>)>;
+    type Data =
+        Mutex<(Option<Box<dyn FnOnce() -> Result<Vec<u8>, HRESULT> + Send>>, Vec<u8>, bool)>;
     extern "system" fn provider(op: u32, data: *const ProviderData) -> HRESULT {
         // SAFETY: the runtime passes valid provider data; the context is the
         // boxed state until cleanup frees it.
@@ -775,18 +777,31 @@ pub fn pending_with(
                 let (block, state) = (data.block as usize, state as usize);
                 std::thread::spawn(move || {
                     let result = work.map_or(Err(E_ABORT), |work| work());
-                    let (hr, len) = match &result {
-                        Ok(bytes) => (S_OK, bytes.len()),
-                        Err(hr) => (*hr, 0),
+                    // SAFETY: the call is pending until the completion below,
+                    // so its state lives; a cancel only sets the flag.
+                    let state = unsafe { &*(state as *const Data) };
+                    let mut held = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let canceled = held.2;
+                    let (hr, len) = if canceled {
+                        (E_ABORT, 0)
+                    } else {
+                        match &result {
+                            Ok(bytes) => {
+                                held.1 = bytes.clone();
+                                (S_OK, bytes.len())
+                            }
+                            Err(hr) => (*hr, 0),
+                        }
                     };
-                    if let Ok(bytes) = result {
-                        // SAFETY: the call is pending, so its state lives.
-                        let state = unsafe { &*(state as *const Data) };
-                        state.lock().unwrap_or_else(|e| e.into_inner()).1 = bytes;
-                    }
+                    drop(held);
                     XAsyncComplete(block as *mut AsyncBlock, hr, len);
                 });
             }
+            // The work cannot be stopped (a dialog, say): note the cancel, and
+            // the call completes E_ABORT once the work returns.
+            OP_CANCEL => unsafe {
+                (*state).lock().unwrap_or_else(|e| e.into_inner()).2 = true;
+            },
             // SAFETY: as above; the runtime checked the buffer's size.
             OP_GET_RESULT => unsafe {
                 let state = (*state).lock().unwrap_or_else(|e| e.into_inner());
@@ -798,7 +813,7 @@ pub fn pending_with(
         }
         S_OK
     }
-    let state: Box<Data> = Box::new(Mutex::new((Some(Box::new(work)), Vec::new())));
+    let state: Box<Data> = Box::new(Mutex::new((Some(Box::new(work)), Vec::new(), false)));
     let context = Box::into_raw(state);
     let hr = XAsyncBegin(block, context.cast(), identity, std::ptr::null(), Some(provider));
     if hr < 0 {
@@ -1131,6 +1146,36 @@ mod tests {
         );
         assert_eq!((value, used), (42, 8));
         assert!(call(&mut block).is_none(), "the call ends with its result");
+        XTaskQueueCloseHandle(q);
+    }
+
+    #[test]
+    fn cancelling_pending_work_does_not_free_its_state_early() {
+        let mut q = std::ptr::null();
+        assert_eq!(XTaskQueueCreate(0, 0, &mut q), S_OK);
+        let mut block = AsyncBlock {
+            queue: q,
+            context: std::ptr::null_mut(),
+            callback: None,
+            internal: [0; 4],
+        };
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let identity = 0x91 as *const c_void;
+        assert_eq!(
+            pending_with(&mut block, identity, move || {
+                wait.recv().unwrap();
+                Ok(vec![1u8, 2, 3])
+            }),
+            S_OK
+        );
+        XAsyncCancel(&mut block);
+        // The work has not returned yet: the call stays pending, and its state
+        // is still there. (Completing here is what freed it early, #91.)
+        assert_eq!(XAsyncGetStatus(&mut block, false), E_PENDING);
+        release.send(()).unwrap();
+        assert_eq!(XAsyncGetStatus(&mut block, true), E_ABORT);
+        let mut size = 0;
+        assert_eq!(XAsyncGetResultSize(&mut block, &mut size), E_ABORT);
         XTaskQueueCloseHandle(q);
     }
 
