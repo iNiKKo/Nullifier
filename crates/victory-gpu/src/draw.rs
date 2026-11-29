@@ -1100,6 +1100,36 @@ impl State {
         }
         for stage in &p.stages {
             let t = stage.translated();
+            #[cfg(feature = "diagnostics")]
+            if std::env::var("VICTORY_INSPECT").is_ok_and(|h| h == stage.shader.hash) {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    for u in &t.used {
+                        if u.root != RootType::Table {
+                            continue;
+                        }
+                        let Some(&Root::Table(table)) =
+                            self.roots_ref(compute).get(usize::from(u.slot))
+                        else {
+                            continue;
+                        };
+                        let view =
+                            crate::descriptor::view(table + u64::from(u.table_offset_dwords) * 4);
+                        tracing::info!(
+                            hash = %stage.shader.hash,
+                            slot = u.slot,
+                            dword = u.table_offset_dwords,
+                            kind = ?u.kind,
+                            stride = u.stride,
+                            ?view,
+                            "inspected table view"
+                        );
+                    }
+                    for &(slot, param) in &stage.root_srvs {
+                        tracing::info!(hash = %stage.shader.hash, slot, param, root = ?self.roots_ref(compute).get(usize::from(slot)), "inspected root SRV");
+                    }
+                });
+            }
             STORES.set(t.stores);
             let made = self.tables(
                 list,

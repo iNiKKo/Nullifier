@@ -263,6 +263,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_HEAP_RECHECK_LOOKS", "256"),
     ("VICTORY_SKIP_PIPELINES", ""),
     ("VICTORY_DUMP_REFUSED", ""),
+    ("VICTORY_INSPECT", ""),
     ("VICTORY_AMBIENT", "0"),
     ("VICTORY_F16_NEAREST", "0"),
     ("VICTORY_THREAD_DISPATCH", "1"),
@@ -385,6 +386,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Indirect light without rays",
             "Estimates the light around from the frame and lifts rooms the sun does not reach; without it those rooms are black. constant:<level> is a flat light instead of the estimate.",
             "1 is the estimate (about 0.5 if it is too bright); constant:0.5 the flat light; 0 off.",
+        ),
+        "VICTORY_INSPECT" => d(
+            "Log a shader's bound views",
+            "A 16-digit shader hash; the first time that program is bound, its table descriptors and root views are logged (format, stride, address). Diagnostics only.",
+            "Empty. The haddr from the 'shader translated' line.",
         ),
         "VICTORY_DUMP_REFUSED" => d(
             "Save shaders that do not translate",
