@@ -21,6 +21,7 @@ mod launch;
 mod os;
 mod profiles;
 mod run_log;
+mod runs;
 mod settings;
 mod switches;
 mod update;
@@ -39,7 +40,7 @@ const ACCENT: egui::Color32 = egui::Color32::from_rgb(77, 122, 235);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The translation layer's build string. Kept beside `BUILD` in
 /// `crates/victory-gpu/src/host.rs` (bumped by hand there).
-const LAYER_VERSION: &str = "0.018";
+const LAYER_VERSION: &str = "0.019";
 
 fn apply_theme(ctx: &egui::Context) {
     use egui::{Color32, FontFamily, FontId, Stroke, TextStyle};
@@ -144,6 +145,13 @@ fn main() -> eframe::Result<()> {
     let mut settings = Settings::load(root.as_deref());
 
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--add-shortcut") {
+        settings.root = root.clone();
+        let app = App::new(settings);
+        let (text, _) = app.add_desktop_shortcut();
+        println!("{text}");
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--game-list") {
         match load_game_settings() {
             Some(game) => {
@@ -204,7 +212,10 @@ fn main() -> eframe::Result<()> {
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
     eframe::run_native(
         TITLE,
         options,

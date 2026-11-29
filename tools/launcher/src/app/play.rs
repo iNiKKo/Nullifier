@@ -304,6 +304,14 @@ impl App {
                                         open_path(dir);
                                         ui.close_menu();
                                     }
+                                    if ui.button("Add shortcut to desktop").clicked() {
+                                        let (text, ok) = self.add_desktop_shortcut();
+                                        self.toast = Some((text, std::time::Instant::now()));
+                                        if !ok {
+                                            self.status = "could not add the shortcut".into();
+                                        }
+                                        ui.close_menu();
+                                    }
                                 },
                             );
                         },
@@ -499,6 +507,7 @@ impl App {
             .unwrap_or_default();
         let current = current_preset(&self.settings.sets, &shipped);
         card(ui, |ui| {
+            ui.set_height(270.0);
             ui.horizontal(|ui| {
                 ui.strong("Performance");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -562,17 +571,27 @@ impl App {
     fn last_run_card(&mut self, ui: &mut egui::Ui) {
         let run = self.last_run();
         card(ui, |ui| {
+            ui.set_height(270.0);
             ui.horizontal(|ui| {
                 ui.strong("Last run");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add_enabled(
                             !self.running() && !self.bench_running(),
-                            secondary("Share…", 90.0, 30.0),
+                            secondary("Save run", 90.0, 30.0),
                         )
-                        .on_hover_text("Open Community with this run ready to share.")
+                        .on_hover_text("Add this run to the library on Community; share it there.")
                         .clicked()
                     {
+                        let saved = self.capture_run();
+                        self.toast = Some((
+                            if saved {
+                                "run saved to the library".to_string()
+                            } else {
+                                "no world frames, or this log is already saved".to_string()
+                            },
+                            std::time::Instant::now(),
+                        ));
                         self.tab = Tab::Community;
                     }
                 });

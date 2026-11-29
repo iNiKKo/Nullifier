@@ -10,7 +10,7 @@ mod graphics;
 mod play;
 mod rendering;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -29,6 +29,7 @@ use crate::run_log::{
     after, before, first_num, last_num, median, median_fps, megabytes, percentile, read_tail,
     strip_ansi, tail, world_fps, world_frames, world_loaded, LastRun,
 };
+use crate::runs::{self, RunRecord};
 use crate::settings::{cache_dir, profile_hash, Settings};
 use crate::switches::describe;
 use crate::update::{is_newer, update_check, RELEASES_URL};
@@ -58,6 +59,8 @@ pub(crate) struct App {
     game_checked_at: Option<std::time::Instant>,
     /// The long crash explanation, while its ? window is open.
     crash_detail: Option<String>,
+    /// The selected profile's full measurement note, while its ? is open.
+    profile_detail: Option<String>,
     log_open: bool,
     bench_start: Option<std::time::Instant>,
     bench_world: Option<std::time::Instant>,
@@ -100,6 +103,12 @@ pub(crate) struct App {
     borrowed_from: Option<String>,
     borrowed_sets: Option<BTreeMap<String, String>>,
     borrowed_profile: Option<String>,
+    /// Saved runs, newest first, and the rows ticked in the gallery.
+    runs: Vec<RunRecord>,
+    runs_selected: BTreeSet<u64>,
+    /// Whether the last look had a game process; a true -> false edge records
+    /// the run that just ended.
+    was_running: bool,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -195,6 +204,7 @@ impl App {
             game: load_game_settings(),
             game_checked_at: None,
             crash_detail: None,
+            profile_detail: None,
             log_open: false,
             bench_start: None,
             bench_world: None,
@@ -234,6 +244,9 @@ impl App {
             borrowed_from: None,
             borrowed_sets: None,
             borrowed_profile: None,
+            runs: runs::load(),
+            runs_selected: BTreeSet::new(),
+            was_running: false,
         }
     }
 
@@ -707,6 +720,77 @@ impl App {
         }
     }
 
+    /// A desktop shortcut to the launcher, using the app's own icon.
+    pub(super) fn add_desktop_shortcut(&self) -> (String, bool) {
+        let Some(root) = self
+            .settings
+            .root
+            .clone()
+            .or_else(|| std::env::current_dir().ok())
+        else {
+            return ("could not find the repository folder".into(), false);
+        };
+        let home = home_dir().unwrap_or_else(|| root.clone());
+        let desktop = home.join("Desktop");
+        let target = if desktop.is_dir() {
+            desktop
+        } else {
+            let applications = home.join(".local/share/applications");
+            if std::fs::create_dir_all(&applications).is_err() {
+                return (
+                    "no Desktop or applications folder to write to".into(),
+                    false,
+                );
+            }
+            applications
+        };
+        if cfg!(windows) {
+            let exe = root.join("tools/launcher/target/release/nullifier-launcher.exe");
+            let icon = root.join("tools/launcher/assets/icon.ico");
+            let link = target.join("Nullifier Launcher.lnk");
+            let script = format!(
+                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.WorkingDirectory='{}'; $s.IconLocation='{}'; $s.Save()",
+                link.display(),
+                exe.display(),
+                root.display(),
+                icon.display()
+            );
+            return match Command::new("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .output()
+            {
+                Ok(out) if out.status.success() => {
+                    (format!("shortcut added to {}", link.display()), true)
+                }
+                Ok(out) => (
+                    format!(
+                        "could not add the shortcut: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ),
+                    false,
+                ),
+                Err(e) => (format!("could not add the shortcut: {e}"), false),
+            };
+        }
+        let link = target.join("nullifier-launcher.desktop");
+        let exec = root.join("Nullifier.sh");
+        let icon = root.join("tools/launcher/assets/icon.png");
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Nullifier Launcher\nComment=Nullifier compatibility layer\nExec={}\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;\n",
+            exec.display(),
+            root.display(),
+            icon.display()
+        );
+        match std::fs::write(&link, text) {
+            Ok(()) => {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755));
+                (format!("shortcut added to {}", link.display()), true)
+            }
+            Err(e) => (format!("could not add the shortcut: {e}"), false),
+        }
+    }
+
     pub(super) fn profile(&self) -> Option<&Profile> {
         self.profiles
             .iter()
@@ -758,7 +842,63 @@ impl eframe::App for App {
 impl App {
     /// Takes the results of the board fetch and the update check, moves the
     /// benchmark and the build steps on, and asks for a repaint while work runs.
+    /// Records the current log as a run, once: the gallery's unit.
+    pub(super) fn capture_run(&mut self) -> bool {
+        let Some(path) = self.log_path.clone() else {
+            return false;
+        };
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        let sig = runs::signature(&raw);
+        if self.runs.iter().any(|r| r.log_sig == sig) {
+            return false;
+        }
+        let (fps, frame, gpu, draws) = crate::board::world_stats(&raw);
+        let Some(fps) = fps else { return false };
+        let when = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let record = RunRecord {
+            when,
+            log_sig: sig,
+            app: VERSION.to_string(),
+            layer: LAYER_VERSION.to_string(),
+            profile: if self.settings.profile.is_empty() {
+                "custom".into()
+            } else {
+                self.settings.profile.clone()
+            },
+            game: crate::board::game_label(&raw),
+            hardware: format!(
+                "{} {}, {}",
+                self.hardware.vendor.to_uppercase(),
+                crate::hardware::vram_label(self.hardware.vram_mb),
+                std::env::consts::OS
+            ),
+            fps,
+            frame_ms: frame.unwrap_or(0.0),
+            gpu_ms: gpu.unwrap_or(0.0),
+            draws: draws.unwrap_or(0),
+            area: self.settings.community_area.trim().to_string(),
+            notes: self.settings.community_notes.trim().to_string(),
+            sets: self.settings.sets.clone(),
+            log: crate::board::sanitize_log(&raw, &self.settings),
+            shared: false,
+        };
+        self.runs.insert(0, record);
+        self.runs.truncate(200);
+        runs::save(&self.runs);
+        true
+    }
+
     fn poll_work(&mut self, ctx: &egui::Context) {
+        let running = self.running();
+        if self.was_running && !running && self.capture_run() {
+            self.toast = Some(("run saved to the library".into(), std::time::Instant::now()));
+        }
+        self.was_running = running;
         if let Some(rx) = &self.community_rx {
             if let Ok(board) = rx.try_recv() {
                 self.community_rx = None;
@@ -852,10 +992,14 @@ impl App {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(12.0);
-                ui.label(egui::RichText::new("Nullifier").size(19.0).strong());
+                ui.label(
+                    egui::RichText::new("Nullifier Launcher")
+                        .size(19.0)
+                        .strong(),
+                );
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new(format!("launcher {VERSION}"))
+                        egui::RichText::new(format!("app {VERSION}"))
                             .size(11.0)
                             .color(egui::Color32::GRAY),
                     );
@@ -1048,6 +1192,63 @@ impl App {
     fn info_window(&mut self, ctx: &egui::Context) {
         if let Some(key) = self.info.clone() {
             let mut open = true;
+            if let Some(id) = key.strip_prefix("run:") {
+                let when: u64 = id.parse().unwrap_or(0);
+                if let Some(run) = self.runs.iter().find(|r| r.when == when).cloned() {
+                    egui::Window::new(format!("Run {}", crate::board::date_of(run.when)))
+                        .open(&mut open)
+                        .collapsible(false)
+                        .resizable(true)
+                        .default_width(520.0)
+                        .show(ctx, |ui| {
+                            ui.label(format!(
+                                "app {} · layer {} · {:.1} fps · {} draws · {:.1} ms",
+                                run.app, run.layer, run.fps, run.draws, run.frame_ms
+                            ));
+                            ui.label(format!("profile {}", run.profile));
+                            if !run.area.is_empty() {
+                                ui.label(format!("where: {}", run.area));
+                            }
+                            if !run.notes.is_empty() {
+                                ui.label(format!("notes: {}", run.notes));
+                            }
+                            ui.add_space(4.0);
+                            egui::Grid::new("run settings")
+                                .num_columns(2)
+                                .spacing([16.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (key, value) in &run.sets {
+                                        ui.label(egui::RichText::new(key).monospace().small());
+                                        ui.label(egui::RichText::new(value).small());
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                }
+                if !open {
+                    self.info = None;
+                }
+                return;
+            }
+            if key == "profile" {
+                egui::Window::new("Why these values")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .resizable(true)
+                    .default_width(480.0)
+                    .show(ctx, |ui| {
+                        ui.label(
+                            self.profile_detail
+                                .clone()
+                                .unwrap_or_else(|| "No profile note.".into()),
+                        );
+                    });
+                if !open {
+                    self.info = None;
+                    self.profile_detail = None;
+                }
+                return;
+            }
             if key == "crash" {
                 egui::Window::new("What went wrong")
                     .open(&mut open)

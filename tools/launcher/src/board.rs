@@ -137,12 +137,15 @@ fn repo_root() -> Option<PathBuf> {
     None
 }
 
-/// Adds `entry` to the repository's `community/leaderboard.json`, commits
+/// Adds `entries` to the repository's `community/leaderboard.json`, commits
 /// that one file and pushes the branch. This is the published board the
 /// launcher reads back: a share is visible to everyone with the repository.
 /// It uses the clone's own git remote (SSH key or credential helper): no
 /// token is kept in the launcher.
-pub(crate) fn publish_board(entry: &CommunityEntry) -> Result<String, String> {
+pub(crate) fn publish_entries(entries: &[CommunityEntry]) -> Result<String, String> {
+    if entries.is_empty() {
+        return Err("no runs selected".into());
+    }
     let root = repo_root().ok_or_else(|| {
         "no repository with community/leaderboard.json found (set NULLIFIER_ROOT)".to_string()
     })?;
@@ -151,14 +154,20 @@ pub(crate) fn publish_board(entry: &CommunityEntry) -> Result<String, String> {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
-    // One entry per run: a repeated click does not add it twice.
-    if !board
-        .iter()
-        .any(|e| e.name == entry.name && e.when == entry.when)
-    {
-        let mut entry = entry.clone();
-        entry.remote = false;
-        board.insert(0, entry);
+    let mut added = 0;
+    for entry in entries {
+        if !board
+            .iter()
+            .any(|e| e.name == entry.name && e.when == entry.when)
+        {
+            let mut entry = entry.clone();
+            entry.remote = false;
+            board.insert(0, entry);
+            added += 1;
+        }
+    }
+    if added == 0 {
+        return Ok("Those runs are already on GitHub.".into());
     }
     board.truncate(500);
     let text = serde_json::to_string_pretty(&board).map_err(|e| e.to_string())?;
@@ -181,23 +190,69 @@ pub(crate) fn publish_board(entry: &CommunityEntry) -> Result<String, String> {
         }
     };
     run(&["add", "community/leaderboard.json"])?;
-    // Nothing to commit (the same entry again) is not an error.
-    match run(&["commit", "-m", &format!("community: {}'s run", entry.name)]) {
+    let message = if added == 1 {
+        format!("community: {}'s run", entries[0].name)
+    } else {
+        format!("community: {added} runs")
+    };
+    match run(&["commit", "-m", &message]) {
         Ok(_) => {}
         Err(e) if e.contains("nothing to commit") || e.contains("no changes added") => {}
         Err(e) => return Err(e),
     }
-    let pushed = run(&["push", "origin", "HEAD"]);
-    match pushed {
+    match run(&["push", "origin", "HEAD"]) {
         Ok(_) => Ok(format!(
-            "Published to GitHub: {}'s run is in community/leaderboard.json.",
-            entry.name
+            "Published {added} run{} to GitHub in community/leaderboard.json.",
+            if added == 1 { "" } else { "s" }
         )),
         Err(e) => Err(format!(
             "Saved and committed locally, but the push failed: {e}. The entry is in {} and goes up with your next push.",
             path.display()
         )),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn publish_board(entry: &CommunityEntry) -> Result<String, String> {
+    publish_entries(std::slice::from_ref(entry))
+}
+
+/// Removes one published run (same name and time) and pushes the board.
+pub(crate) fn unpublish_board(name: &str, when: u64) -> Result<String, String> {
+    let root =
+        repo_root().ok_or_else(|| "no repository with community/leaderboard.json".to_string())?;
+    let path = root.join("community/leaderboard.json");
+    let mut board: Vec<CommunityEntry> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let before = board.len();
+    board.retain(|e| !(e.name == name && e.when == when));
+    if board.len() == before {
+        return Err("that run is not on the board".into());
+    }
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&board).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let run = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+    run(&["add", "community/leaderboard.json"])?;
+    run(&["commit", "-m", &format!("community: remove {name}'s run")])?;
+    run(&["push", "origin", "HEAD"])?;
+    Ok(format!("Removed {name}'s run from GitHub."))
 }
 
 pub(crate) fn date_of(epoch: u64) -> String {

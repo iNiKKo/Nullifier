@@ -41,6 +41,7 @@ pub(crate) fn readable_value(key: &str, value: &str) -> String {
     value.to_string()
 }
 
+#[allow(dead_code)]
 pub(crate) fn settings_summary(settings: &Settings, hardware: &Hardware) -> String {
     let mut parts: Vec<String> = settings
         .sets
@@ -145,7 +146,7 @@ pub(crate) fn tested(key: &str) -> Tested {
         | "shadowAlphaTintedShadows"
         | "graphicsQualityPreset" => Tested::NoEffect,
         // Engine work still missing or too slow to use.
-        "VICTORY_BVH_BUILDER" | "ray_tracing" | "VICTORY_RAYS" => Tested::Broken,
+        "VICTORY_BVH_BUILDER" | "ray_tracing" | "VICTORY_RAYS" | "fsr" => Tested::Broken,
         _ => Tested::Untested,
     }
 }
@@ -198,7 +199,8 @@ pub(crate) fn applies(key: &str) -> Option<&'static str> {
             "All platforms; applied by Nullifier"
         }
         "gamma" | "resolution" | "width" | "height" => "All platforms; the title reads it",
-        _ => return None,
+        "fsr" | "ray_tracing" => "All platforms; not wired up yet",
+        _ => return Some("All platforms"),
     })
 }
 
@@ -424,6 +426,16 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Stop a dispatch's surplus threads",
             "The last group of a thread-count dispatch stops the threads past the count, as the console does. 0 removes the guard for an A/B.",
             "On. 0 only with THREAD_DISPATCH=0.",
+        ),
+        "fsr" => d(
+            "FSR upscaling",
+            "The title's own FSR files are separate from the engine; nothing in Nullifier applies this yet.",
+            "Not available; leave off.",
+        ),
+        "ray_tracing" => d(
+            "Ray-traced light",
+            "Runs the title's structure builder and ray walkers. The builder no longer crashes in its first seconds, but it is about 1 fps and runs out of title-memory copies, so it is not playable.",
+            "Not available for play yet; leave off.",
         ),
         "VICTORY_BVH_BUILDER" => d(
             "The title's own ray-tracing builder",

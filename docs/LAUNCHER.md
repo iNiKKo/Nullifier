@@ -78,7 +78,7 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   `VICTORY_MOUSE_BUTTONS=0`. If it does nothing, the game log says why every
   five seconds (`mouse look idle` with the reason).
 * **Community** — each run records the **translation layer** version (the
-  title window's `v0.018` build string) and the launcher version separately;
+  title window's `v0.019` build string) and the launcher version separately;
   a nickname, **where** in the game the run was and **notes**
   (pop-in, flicker, HUD, crashes), then **Share last run**: it adds a local
   entry and copies a JSON block. Each entry keeps the Nullifier version, title
@@ -444,3 +444,24 @@ the toast confirms it.
 green check = tested and working, amber ! = tested with no measured effect,
 red x = known not to work yet, grey ? = not tested. The blue ? still opens the
 full explanation, which is longer than the one-line description.
+
+### Run library, shortcut, and the two versions
+
+**Your runs.** Each finished run (or *Save run* on Play) is kept in
+`~/.local/share/nullifier/runs.json` with the app version, layer version,
+profile, switch set, fps/frame/GPU/draws, area, notes and a sanitized log.
+Community → *Your runs* lists them; tick one or more and *Share selected*, or
+*Share all*. A share commits and pushes `community/leaderboard.json`; the
+entry form's area and notes are cleared for the next run. Runs already on
+GitHub under your name have a *Remove* button that removes them from the
+board and pushes the change.
+
+**Desktop shortcut.** The three-dot menu on the Play card has *Add shortcut to
+desktop*. On Linux it writes `~/Desktop/nullifier-launcher.desktop` (or
+`~/.local/share/applications`) with the app icon; on Windows it creates a
+`.lnk` through PowerShell with `tools/launcher/assets/icon.ico`.
+
+**Names and versions.** The window is **Nullifier Launcher**; the rail shows
+`app 0.0.40` and, under it, `layer v0.019`. The game's title bar says
+`Nullifier Layer v0.019`. The app and the compatibility layer are separate
+builds and can differ.

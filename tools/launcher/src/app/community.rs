@@ -6,15 +6,13 @@ use eframe::egui;
 
 use super::{App, Tab};
 use crate::board::{
-    date_of, fetch_board, game_label, publish_board, sanitize_log, save_community, world_stats,
+    date_of, fetch_board, publish_entries, save_community, unpublish_board, world_stats,
     CommunityEntry,
 };
-use crate::hardware::vram_label;
-use crate::switches::settings_summary;
+use crate::runs::{self, RunRecord};
 use crate::widgets::{
     card, chip_button, page_header, primary, secondary, small_label, table_cell, table_sep,
 };
-use crate::{LAYER_VERSION, VERSION};
 
 /// A shared run's name and its `VICTORY_*` settings, as "Use" hands them to
 /// `use_settings`.
@@ -75,108 +73,6 @@ impl App {
         self.status = "your settings are back".into();
     }
 
-    pub(super) fn share_run(&mut self) -> Option<String> {
-        let Some(path) = self.log_path.clone() else {
-            self.community_status = "No run log yet - play or measure once first.".into();
-            return None;
-        };
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            self.community_status = "Could not read the last log.".into();
-            return None;
-        };
-        let name = self.settings.community_name.trim().to_string();
-        if name.is_empty() {
-            self.community_status = "Choose a name first (a nickname is fine).".into();
-            return None;
-        }
-        let (world_fps, _, _, _) = world_stats(&raw);
-        if world_fps.is_none() {
-            self.community_status =
-                "The last log has no in-game frames (menus run at 30). Play or measure in the world first.".into();
-            return None;
-        }
-        let log = sanitize_log(&raw, &self.settings);
-        let (fps, frame, gpu, draws) = world_stats(&raw);
-        let fps = fps.unwrap_or(0.0);
-        let when = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let entry = CommunityEntry {
-            name: name.clone(),
-            version: LAYER_VERSION.to_string(),
-            game: game_label(&raw),
-            profile: if self.settings.profile.is_empty() {
-                "custom".into()
-            } else {
-                self.settings.profile.clone()
-            },
-            fps,
-            frame_ms: frame.unwrap_or(0.0),
-            gpu_ms: gpu.unwrap_or(0.0),
-            draws: draws.unwrap_or(0),
-            area: self.settings.community_area.trim().to_string(),
-            notes: self.settings.community_notes.trim().to_string(),
-            settings: settings_summary(&self.settings, &self.hardware),
-            sets: self.settings.sets.clone(),
-            launcher: VERSION.to_string(),
-            hardware: format!(
-                "{} {}, {}",
-                self.hardware.vendor.to_uppercase(),
-                vram_label(self.hardware.vram_mb),
-                std::env::consts::OS
-            ),
-            when,
-            log: log.clone(),
-            remote: false,
-        };
-        let game = entry.game.clone();
-        let profile = entry.profile.clone();
-        let frame_ms = entry.frame_ms;
-        let gpu_ms = entry.gpu_ms;
-        let draws = entry.draws;
-        let area = entry.area.clone();
-        let notes = entry.notes.clone();
-        let settings_line = entry.settings.clone();
-        let hardware = entry.hardware.clone();
-        self.community.insert(0, entry.clone());
-        save_community(&self.community);
-        // A share is only useful if the other side can see it: add it to the
-        // repository's board, commit that one file and push.
-        self.community_status = match publish_board(&entry) {
-            Ok(what) => format!("{what} A share block is also on the clipboard."),
-            Err(why) => format!(
-                "Added {name}'s run on this PC, but it did not reach GitHub: {why}. A share block is on the clipboard."
-            ),
-        };
-        let json = serde_json::to_string_pretty(&CommunityEntry {
-            name: name.clone(),
-            version: LAYER_VERSION.to_string(),
-            game,
-            profile: profile.clone(),
-            fps,
-            frame_ms,
-            gpu_ms,
-            draws,
-            area,
-            notes,
-            settings: settings_line,
-            sets: self.settings.sets.clone(),
-            hardware,
-            launcher: VERSION.to_string(),
-            when,
-            log,
-            remote: false,
-        })
-        .unwrap_or_default();
-        Some(format!(
-            "**{name}** · Nullifier v{VERSION} · **{fps:.1} fps**\n\
-             {draws} draws/frame · frame {frame_ms:.1} ms · GPU {gpu_ms:.1} ms · profile {profile}\n\
-             Paste this whole block in the GitHub form.\n\
-             \n```json\n{json}\n```\n"
-        ))
-    }
-
     pub(super) fn community_page(&mut self, ui: &mut egui::Ui) {
         if !self.community_checked {
             self.community_checked = true;
@@ -185,7 +81,7 @@ impl App {
         page_header(
             ui,
             "Community",
-            "Share how it runs. Nothing leaves this PC unless you paste the copied block.",
+            "Saved runs stay on this PC until you tick them and share; shared runs go to the GitHub board.",
         );
         // Fields need to read as fields on this dark page.
         ui.visuals_mut().extreme_bg_color = egui::Color32::from_rgb(30, 33, 40);
@@ -193,6 +89,9 @@ impl App {
             egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(60, 66, 78));
 
         egui::ScrollArea::vertical().show(ui, |ui| {
+            card(ui, |ui| self.runs_card(ui));
+
+            ui.add_space(4.0);
             card(ui, |ui| self.entry_card(ui));
 
             ui.add_space(4.0);
@@ -200,6 +99,189 @@ impl App {
         });
 
         self.entry_window(ui);
+    }
+
+    /// The local library: every run kept, with its version and settings, and
+    /// the checkboxes that share or delete it.
+    fn runs_card(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Your runs");
+        ui.label(
+            egui::RichText::new(
+                "Saved runs on this PC. Tick one or more to share them, or share all.",
+            )
+            .small()
+            .color(egui::Color32::GRAY),
+        );
+        if self.runs.is_empty() {
+            ui.label(
+                egui::RichText::new("No runs yet. Play into the world, or press Save run on Play.")
+                    .small()
+                    .color(egui::Color32::from_rgb(232, 179, 74)),
+            );
+            return;
+        }
+        let rows: Vec<RunRecord> = self.runs.clone();
+        ui.add_space(4.0);
+        egui::Grid::new("run library")
+            .num_columns(7)
+            .spacing([10.0, 6.0])
+            .striped(true)
+            .show(ui, |ui| {
+                ui.label(small_label(""));
+                ui.label(small_label("When"));
+                ui.label(small_label("Version"));
+                ui.label(small_label("FPS / draws"));
+                ui.label(small_label("Profile"));
+                ui.label(small_label("Settings"));
+                ui.label(small_label(""));
+                ui.end_row();
+                for run in &rows {
+                    let mut on = self.runs_selected.contains(&run.when);
+                    if ui.checkbox(&mut on, "").changed() {
+                        if on {
+                            self.runs_selected.insert(run.when);
+                        } else {
+                            self.runs_selected.remove(&run.when);
+                        }
+                    }
+                    ui.label(date_of(run.when));
+                    ui.label(format!("app {} / layer {}", run.app, run.layer));
+                    ui.label(format!("{:.1} / {}", run.fps, run.draws));
+                    ui.label(&run.profile);
+                    ui.label(
+                        egui::RichText::new(runs::summary(&run.sets))
+                            .small()
+                            .color(egui::Color32::GRAY),
+                    );
+                    if ui.button("View").clicked() {
+                        self.info = Some(format!("run:{}", run.when));
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.add_space(6.0);
+        let selected: Vec<u64> = self.runs_selected.iter().copied().collect();
+        let mut share: Option<Vec<u64>> = None;
+        let mut delete: Option<Vec<u64>> = None;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!selected.is_empty(), primary("Share selected", 130.0, 30.0))
+                .clicked()
+            {
+                share = Some(selected.clone());
+            }
+            if ui.add(secondary("Share all", 100.0, 30.0)).clicked() {
+                share = Some(self.runs.iter().map(|r| r.when).collect());
+            }
+            if ui
+                .add_enabled(
+                    !selected.is_empty(),
+                    secondary("Delete selected", 130.0, 30.0),
+                )
+                .clicked()
+            {
+                delete = Some(selected.clone());
+            }
+        });
+        if let Some(ids) = delete {
+            self.runs.retain(|r| !ids.contains(&r.when));
+            self.runs_selected.clear();
+            runs::save(&self.runs);
+            self.community_status = "runs deleted from this PC".into();
+        }
+        if let Some(ids) = share {
+            self.share_runs(&ids);
+        }
+        // Runs of mine that are already on GitHub can be removed there.
+        let mine: Vec<(String, u64)> = self
+            .community
+            .iter()
+            .filter(|e| {
+                e.remote
+                    && !self.settings.community_name.is_empty()
+                    && e.name == self.settings.community_name
+            })
+            .map(|e| (e.name.clone(), e.when))
+            .collect();
+        if !mine.is_empty() {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("Your shared runs on GitHub")
+                    .small()
+                    .strong(),
+            );
+            for (name, when) in mine {
+                ui.horizontal(|ui| {
+                    ui.label(date_of(when));
+                    if ui.add(secondary("Remove", 80.0, 26.0)).clicked() {
+                        match unpublish_board(&name, when) {
+                            Ok(what) => {
+                                self.community
+                                    .retain(|e| !(e.remote && e.name == name && e.when == when));
+                                save_community(&self.community);
+                                self.community_status = what;
+                            }
+                            Err(why) => self.community_status = why,
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    fn share_runs(&mut self, ids: &[u64]) {
+        let name = self.settings.community_name.trim().to_string();
+        if name.is_empty() {
+            self.community_status = "Choose a name first (a nickname is fine).".into();
+            return;
+        }
+        let entries: Vec<CommunityEntry> = self
+            .runs
+            .iter()
+            .filter(|r| ids.contains(&r.when))
+            .map(|r| CommunityEntry {
+                name: name.clone(),
+                version: r.layer.clone(),
+                game: r.game.clone(),
+                profile: r.profile.clone(),
+                fps: r.fps,
+                frame_ms: r.frame_ms,
+                gpu_ms: r.gpu_ms,
+                draws: r.draws,
+                area: r.area.clone(),
+                notes: r.notes.clone(),
+                settings: format!("{} · {}", r.profile, runs::summary(&r.sets)),
+                hardware: r.hardware.clone(),
+                sets: r.sets.clone(),
+                launcher: r.app.clone(),
+                when: r.when,
+                log: r.log.clone(),
+                remote: false,
+            })
+            .collect();
+        match publish_entries(&entries) {
+            Ok(what) => {
+                for run in &mut self.runs {
+                    if ids.contains(&run.when) {
+                        run.shared = true;
+                    }
+                }
+                runs::save(&self.runs);
+                self.community.retain(|e| e.remote);
+                let mut entries = entries;
+                for entry in &mut entries {
+                    entry.remote = true;
+                }
+                self.community.extend(entries);
+                save_community(&self.community);
+                // The entry form is for the next run, not the shared one.
+                self.settings.community_area.clear();
+                self.settings.community_notes.clear();
+                self.settings.save();
+                self.community_status = what;
+            }
+            Err(why) => self.community_status = why,
+        }
     }
 
     /// The "Your entry" card: the name, place and notes shared with a run, and
@@ -257,12 +339,16 @@ impl App {
                 && !self.settings.community_name.trim().is_empty()
                 && !self.running();
             if ui
-                .add_enabled(can, primary("Share last run", 140.0, 32.0))
+                .add_enabled(can, secondary("Save last run", 130.0, 32.0))
+                .on_hover_text("Add the last log to the run library above.")
                 .clicked()
             {
-                if let Some(markdown) = self.share_run() {
-                    ui.ctx().copy_text(markdown);
-                }
+                let saved = self.capture_run();
+                self.community_status = if saved {
+                    "Last run saved; tick it above to share.".into()
+                } else {
+                    "No world frames in the last log, or it is already saved.".into()
+                };
             }
             if let Some(fps) = fps {
                 ui.label(

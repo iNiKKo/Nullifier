@@ -4,7 +4,7 @@
 use eframe::egui;
 
 use super::App;
-use crate::switches::{describe, example, readable_value, KNOWN_SWITCHES};
+use crate::switches::{applies, describe, example, readable_value, KNOWN_SWITCHES};
 use crate::widgets::{
     card, danger_remove, help_button, page_header, small_label, status_badge, warnings_card,
 };
@@ -87,20 +87,23 @@ impl App {
                         ui.end_row();
                         for (key, value) in entries {
                             ui.allocate_ui_with_layout(
-                                egui::vec2(300.0, 28.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
+                                egui::vec2(300.0, 34.0),
+                                egui::Layout::top_down(egui::Align::LEFT),
                                 |ui| {
                                     ui.label(egui::RichText::new(&key).monospace());
+                                    if let Some(note) = applies(&key) {
+                                        ui.label(
+                                            egui::RichText::new(note)
+                                                .size(9.0)
+                                                .color(egui::Color32::from_rgb(120, 126, 138)),
+                                        );
+                                    }
                                 },
                             );
-                            if describe(&key).is_some() {
-                                if help_button(ui).clicked() {
-                                    info = Some(key.clone());
-                                }
-                                status_badge(ui, &key);
-                            } else {
-                                ui.label("");
+                            if describe(&key).is_some() && help_button(ui).clicked() {
+                                info = Some(key.clone());
                             }
+                            status_badge(ui, &key);
                             let mut v = value.clone();
                             let hint = example(&key).unwrap_or("value");
                             if ui
@@ -185,7 +188,7 @@ impl App {
             ui.add_space(4.0);
             card(ui, |ui| {
                 ui.strong("Profile details");
-                if let Some(profile) = self.profile() {
+                if let Some(profile) = self.profile().cloned() {
                     ui.label(format!("{} · {}", profile.name, profile.confidence));
                     ui.add_space(4.0);
                     let mut entries: Vec<(&str, &str)> = profile
@@ -209,20 +212,35 @@ impl App {
                                 ui.end_row();
                             }
                         });
-                    egui::CollapsingHeader::new("Full note")
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&profile.note)
-                                        .small()
-                                        .color(egui::Color32::GRAY),
-                                )
-                                .wrap(),
-                            );
-                        });
+                    let first = profile
+                        .note
+                        .split(". ")
+                        .next()
+                        .unwrap_or(&profile.note)
+                        .trim_end_matches('.');
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{first}."))
+                                .small()
+                                .color(egui::Color32::GRAY),
+                        )
+                        .wrap(),
+                    );
+                    ui.horizontal(|ui| {
+                        if help_button(ui).clicked() {
+                            self.profile_detail = Some(profile.note.clone());
+                            self.info = Some("profile".to_string());
+                        }
+                        ui.label(
+                            egui::RichText::new("Why these values")
+                                .small()
+                                .color(egui::Color32::GRAY),
+                        );
+                    });
                 }
             });
+            ui.add_space(8.0);
+            self.runtime_card(ui);
         });
     }
 }

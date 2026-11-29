@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::hardware::Hardware;
 
+#[derive(Clone)]
 pub(crate) struct Profile {
     pub(crate) name: String,
     pub(crate) sets: BTreeMap<String, String>,

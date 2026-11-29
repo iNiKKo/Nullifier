@@ -11,7 +11,9 @@ use crate::game_settings::{
 };
 use crate::switches::{effective_limit, example, warnings};
 use crate::widgets::warnings_card;
-use crate::widgets::{card, page_header, primary, secondary, section_header, status_badge};
+use crate::widgets::{
+    card, help_button, page_header, primary, secondary, section_header, status_badge,
+};
 
 impl App {
     pub(super) fn game_page(&mut self, ui: &mut egui::Ui) {
@@ -49,6 +51,8 @@ impl App {
             return;
         };
         let limit_line = format!("Effective limit: {}", effective_limit(&self.settings));
+        let mut info: Option<String> = None;
+        let mut planned_changed = false;
         let planned = &mut self.settings.planned;
         let mut reset = false;
         let mut confirm_reset = self.confirm_reset;
@@ -291,6 +295,26 @@ impl App {
                         .small()
                         .color(egui::Color32::from_rgb(120, 126, 138)),
                 );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut planned.fsr, "FSR upscaling").changed() {
+                        planned_changed = true;
+                    }
+                    status_badge(ui, "fsr");
+                    if help_button(ui).clicked() {
+                        info = Some("fsr".to_string());
+                    }
+                });
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "FSR is not wired to the engine yet; the title's own upscaler files are separate.",
+                        )
+                        .small()
+                        .color(egui::Color32::from_rgb(120, 126, 138)),
+                    )
+                    .wrap(),
+                );
                 ui.add_space(4.0);
                 render_pairs(ui, game, DISPLAY_KEYS);
                 ui.add(
@@ -313,6 +337,26 @@ impl App {
             card(ui, |ui| {
                 section_header(ui, "Shadows and water");
                 render_pairs(ui, game, SHADOW_KEYS);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut planned.ray_tracing, "Ray-traced light").changed() {
+                        planned_changed = true;
+                    }
+                    status_badge(ui, "ray_tracing");
+                    if help_button(ui).clicked() {
+                        info = Some("ray_tracing".to_string());
+                    }
+                });
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "The structure builder now runs without the first-second crash, but at about 1 fps; ray-traced light is not playable yet.",
+                        )
+                        .small()
+                        .color(egui::Color32::from_rgb(120, 126, 138)),
+                    )
+                    .wrap(),
+                );
             });
 
             // Everything the game writes that is not in the short lists above.
@@ -370,28 +414,13 @@ impl App {
                 });
             }
 
-            ui.add_space(14.0);
-            egui::Frame::group(ui.style())
-                .fill(egui::Color32::from_rgb(28, 31, 37))
-                .inner_margin(egui::Margin::symmetric(14, 12))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new("Not available yet").strong());
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(
-                                "These need engine work and are not wired up yet.",
-                            )
-                            .small()
-                            .color(egui::Color32::GRAY),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(4.0);
-                    ui.add_enabled(false, egui::Checkbox::new(&mut planned.fsr, "FSR upscaling"));
-                    ui.add_enabled(false, egui::Checkbox::new(&mut planned.ray_tracing, "Ray-traced light"));
-                });
         });
+        if planned_changed {
+            self.settings.save();
+        }
+        if let Some(key) = info {
+            self.info = Some(key);
+        }
         if layer_changed {
             self.settings.output = output;
             match vsync.as_deref() {
