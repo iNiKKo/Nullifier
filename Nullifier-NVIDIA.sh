@@ -41,6 +41,15 @@ fi
 WIN_GAME="Z:${GAME//\//\\}"
 WIN_BIN="Z:${BIN//\//\\}"
 
+# The same prefix and DLL overrides as our launcher: it is where the
+# vkd3d-proton d3d12.dll is installed.
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT"
+export STEAM_COMPAT_DATA_PATH="${VICTORY_PREFIX:-$HOME/.local/share/nullifier/prefix}"
+export WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export WINEDLLOVERRIDES="d3d12=n;d3d12core=n;dxgi=n"
+export PROTONFIXES_DISABLE=1
+
 # The AMD profile's measured values (launcher/profiles.json, linux-amd-16gb).
 SETS=(
   VICTORY_TEXTURE_NO_WAIT=0
