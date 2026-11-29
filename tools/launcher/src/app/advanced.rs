@@ -87,15 +87,15 @@ impl App {
                         ui.end_row();
                         for (key, value) in entries {
                             ui.allocate_ui_with_layout(
-                                egui::vec2(300.0, 34.0),
+                                egui::vec2(300.0, 40.0),
                                 egui::Layout::top_down(egui::Align::LEFT),
                                 |ui| {
                                     ui.label(egui::RichText::new(&key).monospace());
                                     if let Some(note) = applies(&key) {
                                         ui.label(
                                             egui::RichText::new(note)
-                                                .size(9.0)
-                                                .color(egui::Color32::from_rgb(120, 126, 138)),
+                                                .size(11.5)
+                                                .color(egui::Color32::from_rgb(154, 160, 172)),
                                         );
                                     }
                                 },

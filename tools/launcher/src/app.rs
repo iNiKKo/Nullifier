@@ -982,7 +982,7 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(egui::Color32::from_rgb(27, 30, 38))
-                    .inner_margin(egui::Margin::symmetric(14, 14))
+                    .inner_margin(egui::Margin::symmetric(12, 12))
                     .stroke(egui::Stroke::new(
                         1.0_f32,
                         egui::Color32::from_rgb(42, 46, 56),
@@ -991,17 +991,29 @@ impl App {
             .exact_width(190.0)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.add_space(12.0);
+                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 3.0;
                 ui.label(
                     egui::RichText::new("Nullifier Launcher")
-                        .size(19.0)
+                        .size(18.0)
                         .strong(),
                 );
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(
                         egui::RichText::new(format!("app {VERSION}"))
                             .size(11.0)
-                            .color(egui::Color32::GRAY),
+                            .color(egui::Color32::from_rgb(150, 156, 168)),
+                    );
+                    ui.label(
+                        egui::RichText::new("·")
+                            .size(11.0)
+                            .color(egui::Color32::from_rgb(98, 104, 116)),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("layer v{LAYER_VERSION}"))
+                            .size(11.0)
+                            .color(egui::Color32::from_rgb(120, 126, 138)),
                     );
                     if let Some(tag) = self.update_tag.clone() {
                         if is_newer(&tag, VERSION) {
@@ -1022,12 +1034,8 @@ impl App {
                         }
                     }
                 });
-                ui.label(
-                    egui::RichText::new(format!("layer v{LAYER_VERSION}"))
-                        .size(10.0)
-                        .color(egui::Color32::from_rgb(120, 126, 138)),
-                );
-                ui.add_space(18.0);
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.add_space(14.0);
                 if !self.settings.show_advanced
                     && !matches!(
                         self.tab,

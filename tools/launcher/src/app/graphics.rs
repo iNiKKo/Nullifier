@@ -56,8 +56,6 @@ impl App {
         let planned = &mut self.settings.planned;
         let mut reset = false;
         let mut confirm_reset = self.confirm_reset;
-        let backup = game.path.with_file_name("settings.xml.bak");
-        let has_backup = backup.exists();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!running, primary("Apply", 80.0, 30.0))
@@ -72,68 +70,89 @@ impl App {
                     Err(e) => game.note = format!("Could not save: {e}"),
                 }
             }
-            if ui
-                .add_enabled(!running, secondary("Discard edits", 110.0, 30.0))
-                .on_hover_text("Read settings.xml again and throw away what was not applied.")
-                .clicked()
-            {
-                reload = true;
-            }
-            if ui
-                .add_enabled(
-                    !running && has_backup,
-                    secondary("Restore backup", 120.0, 30.0),
-                )
-                .on_hover_text(if has_backup {
-                    "Put settings.xml.bak back: the state before the last Apply."
-                } else {
-                    "No backup yet. Apply once to create settings.xml.bak."
-                })
-                .clicked()
-            {
-                if std::fs::copy(&backup, &game.path).is_ok() {
-                    game.note = "Backup restored".into();
-                    reload = true;
-                } else {
-                    game.note = "Could not restore settings.xml.bak".into();
-                }
-            }
-            if confirm_reset {
-                if ui
-                    .add_enabled(!running, primary("Yes, reset", 96.0, 30.0))
-                    .clicked()
-                {
-                    let aside = game.path.with_file_name("settings.xml.reset");
-                    match std::fs::copy(&game.path, &aside)
-                        .and_then(|_| std::fs::remove_file(&game.path))
-                    {
-                        Ok(()) => reset = true,
-                        Err(e) => game.note = format!("Could not reset: {e}"),
-                    }
-                    confirm_reset = false;
-                }
-                if ui
-                    .add(secondary("Cancel", 70.0, 30.0))
-                    .clicked()
-                {
-                    confirm_reset = false;
-                }
-            } else if ui
-                .add_enabled(!running, secondary("Reset to defaults", 140.0, 30.0))
-                .on_hover_text(
-                    "Move settings.xml aside (settings.xml.reset keeps a copy). The game writes fresh defaults the next time it starts.",
-                )
-                .clicked()
-            {
-                confirm_reset = true;
-            }
             if game.dirty {
-                ui.label(egui::RichText::new("unsaved changes").small().color(egui::Color32::from_rgb(232, 179, 74)));
+                if ui
+                    .add_enabled(!running, secondary("Discard", 90.0, 30.0))
+                    .on_hover_text(
+                        "Read settings.xml again and throw away what was not applied.",
+                    )
+                    .clicked()
+                {
+                    reload = true;
+                    game.dirty = false;
+                }
+                ui.label(
+                    egui::RichText::new("unsaved changes")
+                        .small()
+                        .color(egui::Color32::from_rgb(232, 179, 74)),
+                );
             }
             if running {
-                ui.label(egui::RichText::new("The game is running.").small().color(egui::Color32::from_rgb(232, 106, 106)));
+                ui.label(
+                    egui::RichText::new("The game is running.")
+                        .small()
+                        .color(egui::Color32::from_rgb(232, 106, 106)),
+                );
             }
+            // The destructive action sits away from Apply, on the right.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if confirm_reset {
+                    if ui
+                        .add_enabled(
+                            !running,
+                            egui::Button::new(
+                                egui::RichText::new("Yes, reset").color(egui::Color32::WHITE),
+                            )
+                            .fill(egui::Color32::from_rgb(122, 48, 54))
+                            .stroke(egui::Stroke::new(
+                                1.0_f32,
+                                egui::Color32::from_rgb(168, 70, 76),
+                            ))
+                            .min_size(egui::vec2(96.0, 30.0))
+                            .corner_radius(6),
+                        )
+                        .on_hover_text(
+                            "Move settings.xml aside; the game writes fresh defaults next start.",
+                        )
+                        .clicked()
+                    {
+                        let aside = game.path.with_file_name("settings.xml.reset");
+                        match std::fs::copy(&game.path, &aside)
+                            .and_then(|_| std::fs::remove_file(&game.path))
+                        {
+                            Ok(()) => reset = true,
+                            Err(e) => game.note = format!("Could not reset: {e}"),
+                        }
+                        confirm_reset = false;
+                    }
+                    if ui.add(secondary("Cancel", 70.0, 30.0)).clicked() {
+                        confirm_reset = false;
+                    }
+                } else if ui
+                    .add_enabled(
+                        !running,
+                        egui::Button::new(
+                            egui::RichText::new("Reset to defaults")
+                                .color(egui::Color32::from_rgb(240, 126, 126)),
+                        )
+                        .fill(egui::Color32::from_rgb(43, 27, 29))
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            egui::Color32::from_rgb(126, 62, 62),
+                        ))
+                        .min_size(egui::vec2(150.0, 30.0))
+                        .corner_radius(6),
+                    )
+                    .on_hover_text(
+                        "Move settings.xml aside (settings.xml.reset keeps a copy). The game writes fresh defaults the next time it starts.",
+                    )
+                    .clicked()
+                {
+                    confirm_reset = true;
+                }
+            });
         });
+        self.confirm_reset = confirm_reset;
         ui.label(
             egui::RichText::new(&game.note)
                 .small()

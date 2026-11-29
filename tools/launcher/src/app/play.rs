@@ -14,9 +14,12 @@ use crate::run_log::tail;
 use crate::settings::{cache_dir, data_dir};
 use crate::switches::warnings;
 use crate::widgets::{
-    card, chip_button, help_button, page_header, pair, preset_card, primary, secondary, stat,
-    warnings_card,
+    card, card_fixed, chip_button, help_button, page_header, pair, preset_card, primary, secondary,
+    stat, warnings_card,
 };
+
+/// Both Play cards are this tall, so they line up even when one has more in it.
+const CARD_HEIGHT: f32 = 340.0;
 
 impl App {
     pub(super) fn play(&mut self, ui: &mut egui::Ui) {
@@ -506,8 +509,7 @@ impl App {
             .map(|p| p.sets.clone())
             .unwrap_or_default();
         let current = current_preset(&self.settings.sets, &shipped);
-        card(ui, |ui| {
-            ui.set_height(270.0);
+        card_fixed(ui, CARD_HEIGHT, |ui| {
             ui.horizontal(|ui| {
                 ui.strong("Performance");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -570,8 +572,7 @@ impl App {
 
     fn last_run_card(&mut self, ui: &mut egui::Ui) {
         let run = self.last_run();
-        card(ui, |ui| {
-            ui.set_height(270.0);
+        card_fixed(ui, CARD_HEIGHT, |ui| {
             ui.horizontal(|ui| {
                 ui.strong("Last run");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

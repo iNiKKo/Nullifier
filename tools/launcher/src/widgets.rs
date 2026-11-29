@@ -285,6 +285,35 @@ pub(crate) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
+/// A card exactly `height` tall whose content scrolls if it does not fit,
+/// so two cards side by side keep the same height whatever fills them.
+pub(crate) fn card_fixed(ui: &mut egui::Ui, height: f32, add: impl FnOnce(&mut egui::Ui)) {
+    const PAD_Y: f32 = 16.0;
+    egui::Frame::new()
+        .fill(egui::Color32::from_rgb(30, 33, 41))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgb(47, 52, 64),
+        ))
+        .corner_radius(10)
+        .inner_margin(egui::Margin::symmetric(18, PAD_Y as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let inner = (height - 2.0 * PAD_Y).max(0.0);
+            let width = ui.available_width();
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, inner),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .max_height(inner)
+                        .show(ui, add);
+                },
+            );
+        });
+}
+
 pub(crate) fn warnings_card(ui: &mut egui::Ui, list: &[String]) {
     if list.is_empty() {
         return;

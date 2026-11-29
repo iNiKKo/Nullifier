@@ -160,47 +160,33 @@ pub(crate) fn applies(key: &str) -> Option<&'static str> {
         "VICTORY_ALIAS_LAZY"
         | "VICTORY_BACK_OWN_VIEW"
         | "VICTORY_SYNC_GROUPED"
-        | "VICTORY_CARD_BUFFERS_MIN_KB" => {
-            "Measured on NVIDIA + Linux; not measured on AMD or Windows"
-        }
-        "VICTORY_CARD_HASH_LANES" | "VICTORY_WIDE_BACK" => {
-            "Measured on NVIDIA + Linux; the AMD Linux profiles also use it"
-        }
-        "VICTORY_TEXTURE_NO_WAIT" => "AMD profiles wait (0); NVIDIA profiles show early (1)",
-        "VICTORY_LATE_WAIT" => {
-            "AMD + Linux: 0 or 1 (2+ removes the device); Windows/NVIDIA: 3 measured"
-        }
-        "VICTORY_HOST_WAVE" => {
-            "64-lane cards (AMD) use the default; 32 is a comparison for the face network"
-        }
-        "VICTORY_F16_NEAREST" => "NVIDIA may round toward zero; AMD usually rounds nearest already",
-        "VICTORY_WATER_LIGHT" => "Measured on 32-lane hosts; dark tiles there",
-        "VICTORY_RELAY" | "VICTORY_RELAY_QUEUE" => {
-            "NVIDIA + Linux: 2 measured; AMD + Linux has crashed the driver"
-        }
-        "VICTORY_JOIN_COPIES" => "All cards; has crashed graphics drivers before",
-        "VICTORY_TEXTURE_BUDGET_MB" => "16 GB AMD: 10240; 8 GB AMD: 6144; NVIDIA profiles differ",
+        | "VICTORY_CARD_BUFFERS_MIN_KB" => "NVIDIA on Linux only",
+        "VICTORY_CARD_HASH_LANES" | "VICTORY_WIDE_BACK" => "NVIDIA and AMD on Linux",
+        "VICTORY_TEXTURE_NO_WAIT" => "AMD: 0 · NVIDIA: 1",
+        "VICTORY_LATE_WAIT" => "AMD Linux: 0–1 · NVIDIA or Windows: 3",
+        "VICTORY_HOST_WAVE" => "AMD (64 lanes); 32 for face tests",
+        "VICTORY_F16_NEAREST" => "NVIDIA rounds down; AMD rounds nearest",
+        "VICTORY_WATER_LIGHT" => "32-lane cards only; tiles go dark",
+        "VICTORY_RELAY" | "VICTORY_RELAY_QUEUE" => "NVIDIA on Linux: 2 · AMD: driver crash",
+        "VICTORY_JOIN_COPIES" => "All cards; can crash the driver",
+        "VICTORY_TEXTURE_BUDGET_MB" => "AMD 16 GB: 10240 · AMD 8 GB: 6144",
         "VICTORY_TEXTURE_QUEUE_MB" | "VICTORY_TEXTURE_QUEUE_MS" => {
-            "AMD Linux profiles: 1024 MB / 1000 ms on 16 GB, 512 / 750 on 8 GB"
+            "AMD Linux profiles (16 GB: 1024 MB / 1000 ms)"
         }
         "VICTORY_HEAP_RECHECK_EVERY" | "VICTORY_HEAP_RECHECK_LOOKS" => {
-            "AMD Linux profiles: every 8 frames, 2048 looks"
+            "AMD Linux profiles: 8 frames / 2048 looks"
         }
-        "VICTORY_BVH_BUILDER" => {
-            "All; on AMD + Linux it is about 1 fps and hits the 1,023-copy cap"
-        }
-        "VICTORY_THREAD_DISPATCH" | "VICTORY_THREAD_MASK" => {
-            "All graphics brands and operating systems"
-        }
+        "VICTORY_BVH_BUILDER" => "All cards; AMD Linux about 1 fps",
+        "VICTORY_THREAD_DISPATCH" | "VICTORY_THREAD_MASK" => "All GPUs and systems",
         "VICTORY_SKIP_PIPELINES" | "VICTORY_DUMP_REFUSED" | "VICTORY_INSPECT" => {
-            "Diagnostics on every platform"
+            "Diagnostics; all systems"
         }
         "VICTORY_FPS_CAP" | "VICTORY_VSYNC" | "VICTORY_FRAME_INTERVAL_MS" => {
-            "All platforms; applied by Nullifier"
+            "All systems (set by Nullifier)"
         }
-        "gamma" | "resolution" | "width" | "height" => "All platforms; the title reads it",
-        "fsr" | "ray_tracing" => "All platforms; not wired up yet",
-        _ => return Some("All platforms"),
+        "gamma" | "resolution" | "width" | "height" => "All systems (title setting)",
+        "fsr" | "ray_tracing" => "Not wired up yet",
+        _ => return Some("All systems"),
     })
 }
 

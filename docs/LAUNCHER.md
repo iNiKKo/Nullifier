@@ -78,7 +78,7 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   `VICTORY_MOUSE_BUTTONS=0`. If it does nothing, the game log says why every
   five seconds (`mouse look idle` with the reason).
 * **Community** — each run records the **translation layer** version (the
-  title window's `v0.019` build string) and the launcher version separately;
+  title window's `v0.020` build string) and the launcher version separately;
   a nickname, **where** in the game the run was and **notes**
   (pop-in, flicker, HUD, crashes), then **Share last run**: it adds a local
   entry and copies a JSON block. Each entry keeps the Nullifier version, title
@@ -123,12 +123,12 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   measured to change nothing (frame rate, draws and copy-back) are marked
   **no effect**: among them motion blur, ray-traced shadows, `lodScale`,
   `grassLod`, FSR quality, the quality preset and the particle/alpha shadow
-  switches. **Apply** writes the file and keeps `settings.xml.bak` beside it;
-  **Discard edits** rereads the file, **Restore backup** puts the last backup
-  back, and **Reset to defaults** moves the file aside (`settings.xml.reset`
-  keeps a copy) so the game writes fresh defaults the next time it starts. The
-  game must be closed while changing them; it rewrites this file on exit, so
-  discard after playing.
+  switches. **Apply** writes the file and keeps `settings.xml.bak` beside it.
+  **Discard** only appears while there are unsaved changes and rereads the
+  file. **Reset to defaults** sits on the right in red, asks once, and moves
+  the file aside (`settings.xml.reset` keeps a copy) so the game writes fresh
+  defaults the next time it starts. The game must be closed while changing
+  them; it rewrites this file on exit, so discard after playing.
 * **Advanced** — the exact set in an aligned table (setting, help, value,
   red **Remove** on the right); **Add a setting…** is a menu of known
   switches, custom KEY=VALUE is collapsed; environment variables are explained
@@ -462,6 +462,6 @@ desktop*. On Linux it writes `~/Desktop/nullifier-launcher.desktop` (or
 `.lnk` through PowerShell with `tools/launcher/assets/icon.ico`.
 
 **Names and versions.** The window is **Nullifier Launcher**; the rail shows
-`app 0.0.40` and, under it, `layer v0.019`. The game's title bar says
+`app 0.0.40` and, under it, `layer v0.020`. The game's title bar says
 `Nullifier Layer v0.019`. The app and the compatibility layer are separate
 builds and can differ.
