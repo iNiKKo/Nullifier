@@ -371,6 +371,16 @@ pub(crate) fn number_info(
                     .wrap(),
                 );
             }
+            if let Some(note) = crate::switches::applies(key) {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("Applies to: {note}"))
+                            .small()
+                            .color(egui::Color32::from_rgb(120, 126, 138)),
+                    )
+                    .wrap(),
+                );
+            }
         }
     });
     ui.add_space(8.0);
@@ -430,6 +440,16 @@ pub(crate) fn switch_info(
                 )
                 .wrap(),
             );
+            if let Some(note) = crate::switches::applies(key) {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("Applies to: {note}"))
+                            .small()
+                            .color(egui::Color32::from_rgb(120, 126, 138)),
+                    )
+                    .wrap(),
+                );
+            }
         }
     });
     ui.add_space(8.0);

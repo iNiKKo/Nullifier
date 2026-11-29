@@ -14,7 +14,8 @@ use crate::run_log::tail;
 use crate::settings::{cache_dir, data_dir};
 use crate::switches::warnings;
 use crate::widgets::{
-    card, chip_button, page_header, pair, preset_card, primary, secondary, stat, warnings_card,
+    card, chip_button, help_button, page_header, pair, preset_card, primary, secondary, stat,
+    warnings_card,
 };
 
 impl App {
@@ -625,15 +626,21 @@ impl App {
                     );
                 }
             });
-            if let Some(crash) = &run.crash {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(crash)
-                            .small()
-                            .color(egui::Color32::from_rgb(232, 179, 106)),
-                    )
-                    .wrap(),
-                );
+            if let Some(short) = &run.crash_short {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(short)
+                                .small()
+                                .color(egui::Color32::from_rgb(232, 179, 106)),
+                        )
+                        .wrap(),
+                    );
+                    if help_button(ui).clicked() {
+                        self.crash_detail = run.crash.clone();
+                        self.info = Some("crash".to_string());
+                    }
+                });
             }
             egui::Grid::new("last run")
                 .num_columns(2)

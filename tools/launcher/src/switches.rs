@@ -150,6 +150,58 @@ pub(crate) fn tested(key: &str) -> Tested {
     }
 }
 
+/// Where a switch's measured value or known risk comes from: the graphics
+/// brand, the operating system, or the card's wave width. Shown under the
+/// setting and in the ? window, so a value that only fits one machine is not
+/// mistaken for universal advice.
+pub(crate) fn applies(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "VICTORY_ALIAS_LAZY"
+        | "VICTORY_BACK_OWN_VIEW"
+        | "VICTORY_SYNC_GROUPED"
+        | "VICTORY_CARD_BUFFERS_MIN_KB" => {
+            "Measured on NVIDIA + Linux; not measured on AMD or Windows"
+        }
+        "VICTORY_CARD_HASH_LANES" | "VICTORY_WIDE_BACK" => {
+            "Measured on NVIDIA + Linux; the AMD Linux profiles also use it"
+        }
+        "VICTORY_TEXTURE_NO_WAIT" => "AMD profiles wait (0); NVIDIA profiles show early (1)",
+        "VICTORY_LATE_WAIT" => {
+            "AMD + Linux: 0 or 1 (2+ removes the device); Windows/NVIDIA: 3 measured"
+        }
+        "VICTORY_HOST_WAVE" => {
+            "64-lane cards (AMD) use the default; 32 is a comparison for the face network"
+        }
+        "VICTORY_F16_NEAREST" => "NVIDIA may round toward zero; AMD usually rounds nearest already",
+        "VICTORY_WATER_LIGHT" => "Measured on 32-lane hosts; dark tiles there",
+        "VICTORY_RELAY" | "VICTORY_RELAY_QUEUE" => {
+            "NVIDIA + Linux: 2 measured; AMD + Linux has crashed the driver"
+        }
+        "VICTORY_JOIN_COPIES" => "All cards; has crashed graphics drivers before",
+        "VICTORY_TEXTURE_BUDGET_MB" => "16 GB AMD: 10240; 8 GB AMD: 6144; NVIDIA profiles differ",
+        "VICTORY_TEXTURE_QUEUE_MB" | "VICTORY_TEXTURE_QUEUE_MS" => {
+            "AMD Linux profiles: 1024 MB / 1000 ms on 16 GB, 512 / 750 on 8 GB"
+        }
+        "VICTORY_HEAP_RECHECK_EVERY" | "VICTORY_HEAP_RECHECK_LOOKS" => {
+            "AMD Linux profiles: every 8 frames, 2048 looks"
+        }
+        "VICTORY_BVH_BUILDER" => {
+            "All; on AMD + Linux it is about 1 fps and hits the 1,023-copy cap"
+        }
+        "VICTORY_THREAD_DISPATCH" | "VICTORY_THREAD_MASK" => {
+            "All graphics brands and operating systems"
+        }
+        "VICTORY_SKIP_PIPELINES" | "VICTORY_DUMP_REFUSED" | "VICTORY_INSPECT" => {
+            "Diagnostics on every platform"
+        }
+        "VICTORY_FPS_CAP" | "VICTORY_VSYNC" | "VICTORY_FRAME_INTERVAL_MS" => {
+            "All platforms; applied by Nullifier"
+        }
+        "gamma" | "resolution" | "width" | "height" => "All platforms; the title reads it",
+        _ => return None,
+    })
+}
+
 /// More than the one-line description: what the switch changes, when it
 /// helps, what it costs, and what a measurement showed. `None` leaves the
 /// window's generic guidance.
@@ -264,6 +316,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_SKIP_PIPELINES", ""),
     ("VICTORY_DUMP_REFUSED", ""),
     ("VICTORY_INSPECT", ""),
+    ("VICTORY_OVERLAY", "0"),
     ("VICTORY_AMBIENT", "0"),
     ("VICTORY_F16_NEAREST", "0"),
     ("VICTORY_THREAD_DISPATCH", "1"),
@@ -386,6 +439,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Indirect light without rays",
             "Estimates the light around from the frame and lifts rooms the sun does not reach; without it those rooms are black. constant:<level> is a flat light instead of the estimate.",
             "1 is the estimate (about 0.5 if it is too bright); constant:0.5 the flat light; 0 off.",
+        ),
+        "VICTORY_OVERLAY" => d(
+            "Engine overlay",
+            "The engine's own always-on-top overlay: frame rate and time, GPU/copy/texture split, draws, VRAM, RAM, CPU cores and a frame-time graph. F10 shows or hides it. It is a Win32 window, so it works on Windows and under Wine; MangoHud is an extra Linux layer.",
+            "0 or 1; the launcher sets 1 with the overlay switch.",
         ),
         "VICTORY_INSPECT" => d(
             "Log a shader's bound views",

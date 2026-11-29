@@ -20,6 +20,8 @@ pub(crate) struct LastRun {
     pub(crate) heap_ms: Option<f32>,
     pub(crate) draws: Option<u32>,
     pub(crate) removals: u32,
+    /// The one-line reason, for the Play page.
+    pub(crate) crash_short: Option<String>,
     /// What the first crash of the run was, in words: the error code, the
     /// frame and memory it happened at, and the switches worth trying.
     pub(crate) crash: Option<String>,
@@ -81,6 +83,36 @@ fn crash_context(text: &str, at: usize) -> (Option<&str>, Option<&str>) {
         }
     }
     (frame, memory)
+}
+
+/// The one-line reason a crash is shown with; the long explanation is
+/// behind the ? button.
+pub(crate) fn explain_crash_short(text: &str) -> Option<String> {
+    let line = crash_lines(text).first().map(|line| strip_ansi(line));
+    if let Some(clean) = line {
+        let code = clean
+            .split("device removed:")
+            .nth(1)
+            .and_then(|tail| tail.split(';').next())
+            .map(str::trim)
+            .unwrap_or("unknown code");
+        let ahead = clean
+            .split("after ")
+            .nth(1)
+            .and_then(|tail| tail.split(' ').next())
+            .unwrap_or("?");
+        return Some(format!(
+            "Graphics driver reset ({code}) after {ahead} submission(s) sent ahead."
+        ));
+    }
+    text.lines()
+        .map(strip_ansi)
+        .rev()
+        .find(|line| line.contains("unhandled exception") || line.contains("panicked at"))
+        .map(|line| {
+            let short: String = line.trim().chars().take(140).collect();
+            format!("The game stopped itself: {short}")
+        })
 }
 
 pub(crate) fn explain_crash(text: &str) -> Option<String> {

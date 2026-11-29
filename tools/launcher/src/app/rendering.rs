@@ -53,8 +53,23 @@ impl App {
                             .color(egui::Color32::GRAY),
                     );
                     if ui.button("Use the profile's values").clicked() {
-                        self.load_profile(&profile_name);
-                        self.settings.save();
+                        // Replace the whole set, not just the keys listed:
+                        // a key the profile does not have must go too.
+                        if let Some(sets) = self.profile().map(|p| p.sets.clone()) {
+                            self.settings.sets = sets;
+                            self.settings.profile = profile_name.clone();
+                            self.settings.save();
+                            self.toast = Some((
+                                format!("{profile_name} values applied"),
+                                std::time::Instant::now(),
+                            ));
+                            ui.ctx().request_repaint();
+                        } else {
+                            self.toast = Some((
+                                format!("profile {profile_name} is not loaded"),
+                                std::time::Instant::now(),
+                            ));
+                        }
                     }
                 });
             ui.add_space(4.0);

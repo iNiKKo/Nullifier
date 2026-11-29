@@ -78,7 +78,7 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   `VICTORY_MOUSE_BUTTONS=0`. If it does nothing, the game log says why every
   five seconds (`mouse look idle` with the reason).
 * **Community** — each run records the **translation layer** version (the
-  title window's `v0.016` build string) and the launcher version separately;
+  title window's `v0.017` build string) and the launcher version separately;
   a nickname, **where** in the game the run was and **notes**
   (pop-in, flicker, HUD, crashes), then **Share last run**: it adds a local
   entry and copies a JSON block. Each entry keeps the Nullifier version, title
@@ -394,12 +394,16 @@ waits on this.
 
 ## Overlay, profilers and shared runs
 
-**In-game overlay.** Tools → *Overlay and profilers* turns on MangoHud, built
-into `~/.local` on this machine. It shows frame rate, a frame-time graph, GPU
-and CPU load, temperatures, VRAM and RAM. `Shift+F12` hides or shows it while
-the game runs. The layer is passed through
-`MANGOHUD=1 VK_LAYER_PATH=~/.local/share/vulkan/implicit_layer.d` by the
-launcher; the configuration is `~/.config/MangoHud/MangoHud.conf`.
+**In-game overlay.** Tools → *Overlay and profilers* turns on the engine's
+own overlay, a Win32 always-on-top window, so it works on Windows and under
+Wine alike. It shows frame rate and frame time, the GPU/copy/texture split,
+draws, VRAM, RAM, CPU cores, a frame-time graph and a stall count. `F10`
+hides or shows it. On Linux the same switch also enables MangoHud (frame
+graph, temperatures, per-core load) as an extra layer: `Shift+F12` toggles
+that. The MangoHud layer is passed through
+`MANGOHUD=1 VK_LAYER_PATH=~/.local/share/vulkan/implicit_layer.d`; its
+configuration is `~/.config/MangoHud/MangoHud.conf` or
+`tools/mangohud/MangoHud.conf`.
 
 **Frame capture and profiling.**
 ```bash
@@ -428,6 +432,13 @@ repository and bare remote and checks the entry arrives there.
 several lines. The Play page also explains the first one: the DXGI code, the
 frame line and host memory before it, and the switches to try; a title
 `unhandled exception` is named separately.
+
+**Where a value applies.** A setting measured only on one machine says so
+under its description: "Measured on NVIDIA + Linux", "AMD + Linux: 0 or 1",
+"64-lane cards", and so on. The same line is in the ? window under
+*Applies to*. A profile's override card lists every value that differs from
+the selected profile and *Use the profile's values* replaces the whole set;
+the toast confirms it.
 
 **Badges.** The small round badge beside a setting is its measurement state:
 green check = tested and working, amber ! = tested with no measured effect,

@@ -114,6 +114,9 @@ pub(crate) fn launch_command(root: &Path, settings: &Settings, profile_file: &Pa
         // MangoHud reads this in the Vulkan loader; the layer itself is
         // installed under the user's ~/.local (see tools/profile.sh).
         cmd.env("MANGOHUD", "1");
+        // The engine's own overlay is a Win32 layered window: Windows and
+        // Wine alike, so the same numbers are there without MangoHud.
+        cmd.env("VICTORY_OVERLAY", "1");
         let conf = if settings.overlay_debug {
             "tools/mangohud/MangoHud-debug.conf"
         } else {

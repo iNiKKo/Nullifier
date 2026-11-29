@@ -56,6 +56,8 @@ pub(crate) struct App {
     pub(crate) info: Option<String>,
     game: Option<GameSettings>,
     game_checked_at: Option<std::time::Instant>,
+    /// The long crash explanation, while its ? window is open.
+    crash_detail: Option<String>,
     log_open: bool,
     bench_start: Option<std::time::Instant>,
     bench_world: Option<std::time::Instant>,
@@ -192,6 +194,7 @@ impl App {
             info: None,
             game: load_game_settings(),
             game_checked_at: None,
+            crash_detail: None,
             log_open: false,
             bench_start: None,
             bench_world: None,
@@ -621,6 +624,7 @@ impl App {
             return run;
         };
         run.removals = crate::run_log::crash_count(&text);
+        run.crash_short = crate::run_log::explain_crash_short(&text);
         run.crash = crate::run_log::explain_crash(&text);
         let mut world: Vec<f32> = Vec::new();
         let mut menus: Vec<f32> = Vec::new();
@@ -1044,6 +1048,31 @@ impl App {
     fn info_window(&mut self, ctx: &egui::Context) {
         if let Some(key) = self.info.clone() {
             let mut open = true;
+            if key == "crash" {
+                egui::Window::new("What went wrong")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .resizable(false)
+                    .default_width(460.0)
+                    .show(ctx, |ui| {
+                        ui.label(
+                            self.crash_detail
+                                .clone()
+                                .unwrap_or_else(|| "No crash in the last run.".into()),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new("The ? on a switch explains that switch; this is the last run's crash.")
+                                .small()
+                                .color(egui::Color32::GRAY),
+                        );
+                    });
+                if !open {
+                    self.info = None;
+                    self.crash_detail = None;
+                }
+                return;
+            }
             let desc = describe(&key);
             egui::Window::new(desc.as_ref().map(|d| d.name).unwrap_or("This switch"))
                 .open(&mut open)
@@ -1061,6 +1090,11 @@ impl App {
                                 ui.add_space(6.0);
                                 ui.label(egui::RichText::new("The detail").strong());
                                 ui.label(more);
+                            }
+                            if let Some(note) = crate::switches::applies(&key) {
+                                ui.add_space(6.0);
+                                ui.label(egui::RichText::new("Applies to").strong());
+                                ui.label(note);
                             }
                             if let Some(example) = crate::switches::example(&key) {
                                 ui.add_space(6.0);

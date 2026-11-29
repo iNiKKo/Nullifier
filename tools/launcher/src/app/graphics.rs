@@ -22,19 +22,6 @@ impl App {
         );
         let warn = warnings(&self.settings, &self.hardware);
         warnings_card(ui, &warn);
-        egui::Frame::group(ui.style())
-            .fill(egui::Color32::from_rgb(45, 38, 24))
-            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(120, 95, 45)))
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    egui::RichText::new(
-                        "Experimental — only gamma is confirmed to change the picture. Values marked no effect changed nothing in tests.",
-                    )
-                    .color(egui::Color32::from_rgb(240, 200, 120)),
-                );
-            });
         let running = self.running();
         let mut reload = false;
         let mut advanced_open = self.game_advanced_open;

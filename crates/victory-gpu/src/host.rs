@@ -7349,9 +7349,20 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
+        #[cfg(windows)]
+        crate::overlay::update(crate::overlay::Stats {
+            fps: fps as f32,
+            ms: ms as f32,
+            gpu_ms: gpu as f32,
+            copy_ms: copy_ms as f32,
+            texture_ms: texture_ms as f32,
+            draws: draws as u32,
+            copy_mb: copy_mb as f32,
+            texture_mb: texture_mb as f32,
+        });
         // The fork's name and build, shown after the title's own caption.
         // Bumped by hand: this tree commits often and never cuts releases.
-        const BUILD: &str = "v0.016";
+        const BUILD: &str = "v0.017";
         let text = format!(
             " | Nullifier {BUILD} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"
         );
