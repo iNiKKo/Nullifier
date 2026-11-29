@@ -27,7 +27,7 @@ use crate::os::{home_dir, open_path, open_url};
 use crate::profiles::{profiles, Profile};
 use crate::run_log::{
     after, before, first_num, last_num, median, median_fps, megabytes, percentile, read_tail,
-    strip_ansi, tail, world_fps, world_frames, world_loaded, LastRun,
+    settled, strip_ansi, tail, world_fps, world_frames, world_loaded, LastRun,
 };
 use crate::runs::{self, RunRecord};
 use crate::settings::{cache_dir, profile_hash, Settings};
@@ -545,29 +545,40 @@ impl App {
         }
         if let Some(world) = self.bench_world {
             if self.bench_measure.is_none() {
-                if world.elapsed().as_secs_f32() >= 6.0 {
+                let warming = world.elapsed().as_secs_f32();
+                // Start once the scene has settled: three world frames within
+                // 10 % of one another, and at least 6 s. After 45 s, measure
+                // anyway rather than wait forever on a scene that keeps moving.
+                let ready = warming >= 6.0 && settled(&seen, 3, 0.10);
+                if ready || warming >= 45.0 {
                     self.bench_measure = Some(std::time::Instant::now());
                     self.bench_offset = text.len();
                     self.bench_phase = "Measuring the frame rate".into();
                     self.bench_progress = 0.65;
                 } else {
-                    self.bench_progress = 0.5 + 0.15 * (world.elapsed().as_secs_f32() / 6.0);
+                    self.bench_progress = 0.5 + 0.15 * (warming / 6.0).min(1.0);
                     self.bench_phase = "Warming up".into();
                 }
             }
         }
         if let Some(measure) = self.bench_measure {
             let into = measure.elapsed().as_secs_f32();
-            if into >= 20.0 {
+            if into >= 60.0 {
                 let from = self.bench_offset.min(text.len());
                 let slice = &text[from..];
                 let mut values = world_fps(slice);
                 if values.is_empty() {
-                    values = seen.iter().map(|f| f.fps).collect();
+                    values = seen
+                        .iter()
+                        .filter(|f| world_loaded(f))
+                        .map(|f| f.fps)
+                        .collect();
                 }
                 let mut sorted = values.clone();
                 let med = median(&mut sorted);
                 let p10 = percentile(&values, 0.1);
+                let min = values.iter().copied().fold(f32::INFINITY, f32::min);
+                let max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 let crashes = crate::run_log::crash_count(slice);
                 let outcome = if crashes == 0 {
                     "no crashes".to_string()
@@ -575,7 +586,7 @@ impl App {
                     format!("{crashes} crashes")
                 };
                 self.bench_result = format!(
-                    "{med:.2} fps · p10 {p10:.2} · {} frames · {outcome}",
+                    "{med:.2} fps · min {min:.2} · max {max:.2} · p10 {p10:.2} · {} frames · {outcome}",
                     values.len()
                 );
                 if let Some(child) = self.bench.as_mut() {
@@ -590,7 +601,7 @@ impl App {
                 self.bench_phase = "Done".into();
                 self.status = "benchmark done".into();
             } else {
-                self.bench_progress = 0.65 + 0.3 * (into / 20.0);
+                self.bench_progress = 0.65 + 0.3 * (into / 60.0);
                 self.bench_phase = "Measuring the frame rate".into();
             }
         }

@@ -376,7 +376,7 @@ pub(crate) fn sanitize_log(raw: &str, settings: &Settings) -> String {
     }
 }
 
-/// Median of the world frame lines (under 10 fps; menus are 30), with the
+/// Median of the world frame lines (200 draws or more; menus have 13), with the
 /// last frame time, GPU time and draw count.
 pub(crate) fn world_stats(raw: &str) -> (Option<f32>, Option<f32>, Option<f32>, Option<u32>) {
     let clean = strip_ansi(raw);
