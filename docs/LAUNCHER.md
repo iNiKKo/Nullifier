@@ -409,7 +409,12 @@ tools/profile.sh --perf 60                 # perf record; report at the end
 tools/profile.sh --install                 # where the tools are
 ```
 RenderDoc 1.47 is unpacked at `~/.local/renderdoc`; captures land in
-`~/.local/share/renderdoc`. `perf` and `nvtop` are the system's.
+`~/.local/share/renderdoc`. The tarball's Vulkan manifest names its build
+path `/io/dist/lib/librenderdoc.so`, so the loader reports "Requested layer
+... failed to load"; `tools/profile.sh --install` rewrites it to
+`~/.local/renderdoc/lib/librenderdoc.so` and links the manifest into
+`~/.local/share/vulkan/implicit_layer.d`. `perf` and `nvtop` are the
+system's.
 
 **Shared runs reach GitHub.** *Share last run* adds the sanitized entry to
 `community/leaderboard.json`, commits that one file and pushes the clone's

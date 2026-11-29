@@ -48,6 +48,23 @@ case "${1:-}" in
     echo "full report: perf report -i $PERF_OUT" >&2
     ;;
   --install)
+    # RenderDoc's official Linux tarball ships a layer manifest whose
+    # library_path is the build path /io/dist/lib/librenderdoc.so; the
+    # Vulkan loader then says "Requested layer ... failed to load". Point it
+    # at the extracted library and make it visible to the loader.
+    manifest="$RENDERDOC/etc/vulkan/implicit_layer.d/renderdoc_capture.json"
+    if [ -f "$manifest" ] && grep -q '/io/dist/lib/librenderdoc.so' "$manifest"; then
+      python3 - "$manifest" "$RENDERDOC/lib/librenderdoc.so" <<'PY2'
+import json, sys, pathlib
+p = pathlib.Path(sys.argv[1])
+d = json.loads(p.read_text())
+d["layer"]["library_path"] = sys.argv[2]
+p.write_text(json.dumps(d, indent=2) + "\n")
+print("patched", p, "->", sys.argv[2])
+PY2
+    fi
+    mkdir -p "$HOME/.local/share/vulkan/implicit_layer.d"
+    [ -f "$manifest" ] && ln -sf "$manifest" "$HOME/.local/share/vulkan/implicit_layer.d/renderdoc_capture.json"
     echo "MangoHud: ${MANGO_LIB:-missing}"
     echo "RenderDoc: ${RENDERDOC:-missing} ($RENDERDOC/bin/renderdoccmd)"
     echo "perf: $(command -v perf || echo missing)"
