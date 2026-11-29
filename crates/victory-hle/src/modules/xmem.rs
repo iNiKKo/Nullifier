@@ -91,6 +91,10 @@ pub extern "system" fn XMemVirtualAlloc(
     flags: u64,
     protect: u32,
 ) -> *mut c_void {
+    // The console's write-combining bit (0x400) is dropped from the host's
+    // protection, but kept as a fact: those buffers' shader writes need not
+    // be copied back (`VICTORY_WC_NO_BACK`).
+    let write_combined = protect & 0x400 != 0;
     let (lowest, highest) = address_range(flags);
     let mut requirements = MEM_ADDRESS_REQUIREMENTS {
         LowestStartingAddress: lowest as *mut c_void,
@@ -172,6 +176,9 @@ pub extern "system" fn XMemVirtualAlloc(
             victory_gpu::title_memory_placeholder(at as usize, size);
         } else {
             victory_gpu::title_memory_allocated(at as usize, size);
+        }
+        if write_combined {
+            victory_gpu::title_memory_write_combined(at as usize, size);
         }
     }
     at

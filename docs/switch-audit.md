@@ -86,8 +86,8 @@ side of measured vendor differences here.
 | `VICTORY_TEXTURE_STAGE_MS` | `16` | Milliseconds a frame's texture-pass runs take together (their default 250). | S |
 | `VICTORY_TEXTURE_HOT_START` | `1` | No whole-texture hash for a texture's first 64 frames. | M (Fingy only) |
 | `VICTORY_TEXTURE_HASH_EVERY` | `256` | Re-hash every 256th frame instead of every 8th. | S (Fingy only) |
-| `VICTORY_WC_NO_BACK` | `1` | Shader writes into big write-combined copies stay on the card. Measured −5 ms. | M |
-| `VICTORY_WC_NO_BACK_MIN_KB` | `1024` | Smallest copy that gets that treatment. | S |
+| `VICTORY_WC_NO_BACK` | `1` | Shader writes into big write-combined copies stay on the card. Measured −5 ms. | **ported** (v0.024) |
+| `VICTORY_WC_NO_BACK_MIN_KB` | `1024` | Smallest copy that gets that treatment. | **ported** (v0.024) |
 | `VICTORY_QUEUE_HOST_TEXTURES` | `0` | Host-written textures are not queued for the texture pass. | S |
 | `VICTORY_TABLED_REREAD` | `1` | A slot read through a table is left out of the queue for the rest of the frame. | S |
 | `VICTORY_PRELUDE_UPLOADS` | `1` | Uploads sampled textures in a list's prelude at submission. | M |

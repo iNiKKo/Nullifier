@@ -186,6 +186,7 @@ pub(crate) fn applies(key: &str) -> Option<&'static str> {
         }
         "gamma" | "resolution" | "width" | "height" => "All systems (title setting)",
         "VICTORY_CARD_AWAKE" => "All systems",
+        "VICTORY_WC_NO_BACK" | "VICTORY_WC_NO_BACK_MIN_KB" => "All systems",
         "VICTORY_TITLE_FPS" => "All systems; patches the title",
         "fsr" | "ray_tracing" => "Not wired up yet",
         _ => return Some("All systems"),
@@ -301,6 +302,8 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_CARD_BUFFERS_MIN_MB", "1"),
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
     ("VICTORY_CARD_AWAKE", "1"),
+    ("VICTORY_WC_NO_BACK", "1"),
+    ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
     ("VICTORY_TITLE_FPS", "59"),
     ("VICTORY_SYNC_GROUPED", "1"),
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
@@ -366,6 +369,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Smallest buffer kept on the card",
             "The game's buffers of this size or more (in KiB) have their copy in the card's memory. 64 puts every buffer there, which keeps small counters that shaders add to off the link between the PC and the card.",
             "64 on a 16 GB NVIDIA card on Linux (linux-nvidia-16gb), with World memory kept on the card at 2048 MB. Leave it unset elsewhere.",
+        ),
+        "VICTORY_WC_NO_BACK" | "VICTORY_WC_NO_BACK_MIN_KB" => d(
+            "Leave big write-combined results on the card",
+            "The title's write-combined buffers are ones its CPU writes and does not read. Shader results in copies of a megabyte or more stay on the card instead of being compared, fetched and merged back into title memory every frame; small results (exposure and the like) still come back.",
+            "On (1) with the cutoff at 1024 KiB on a 16 GB card. Turn it off if the picture goes dark or stale: small results the title reads back are the risk.",
         ),
         "VICTORY_CARD_AWAKE" => d(
             "Keep the card's clocks up",
