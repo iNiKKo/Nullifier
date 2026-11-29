@@ -93,7 +93,7 @@ fi
 # ---------------- profile ----------------
 resolve() { # prints KEY=VALUE lines
   python3 - "$PROFILES" "$OS" "$VENDOR" "$VRAM" "$FORCE_PROFILE" "$MODE" "${EXTRA_PROFILE[@]:-}" <<'PY'
-import json, sys
+import json, re, sys
 path, os_name, vendor, vram, forced, mode, *extras = sys.argv[1:]
 data = json.load(open(path))
 profiles = data["profiles"]
@@ -135,7 +135,15 @@ for name in extras:
 print(f'PROFILE_NAME={chosen["name"]}')
 print(f'PROFILE_NOTE={chosen.get("note","")}')
 print(f'PROFILE_CONF={chosen.get("confidence","?")}')
+# A key is a variable name and a value is one line, or the set is skipped: the
+# shell reads these lines into variables, and a key is used with `${!k}`, whose
+# subscript bash evaluates as arithmetic, and a value with a newline would add a
+# line of its own (#76).
+NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 for k, v in sorted(sets.items()):
+    if not NAME.match(str(k)) or any(c in str(v) for c in '\r\n'):
+        print(f'profile: skipping a set that is not a plain name and one line: {k!r}', file=sys.stderr)
+        continue
     print(f"{k}={v}")
 PY
 }
@@ -148,9 +156,12 @@ PROFILE_NAME=$(echo "$RESOLVED" | sed -n 's/^PROFILE_NAME=//p')
 PROFILE_NOTE=$(echo "$RESOLVED" | sed -n 's/^PROFILE_NOTE=//p')
 PROFILE_CONF=$(echo "$RESOLVED" | sed -n 's/^PROFILE_CONF=//p')
 
-# Profile values do not override what the user already exported.
+# Profile values do not override what the user already exported. A key that is
+# not a plain variable name is skipped before `${!k}`: bash evaluates the
+# subscript of an indirect expansion as arithmetic, so `PATH[$(command)]` would
+# run the command (#76).
 while IFS='=' read -r k v; do
-  case "$k" in PROFILE_*|"") continue ;; esac
+  case "$k" in PROFILE_*|""|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
   [ -n "${!k:-}" ] || export "$k=$v"
 done <<< "$(echo "$RESOLVED" | grep -vE '^PROFILE_')"
 

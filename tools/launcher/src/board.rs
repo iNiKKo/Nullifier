@@ -115,7 +115,26 @@ pub(crate) fn fetch_board() -> Option<Vec<CommunityEntry>> {
     // A published file is untrusted: keep the page responsive whatever it holds.
     board.retain(|entry| entry.name.len() <= 80 && entry.log.len() <= 200_000);
     board.truncate(500);
+    for entry in &mut board {
+        entry.sets = board_sets(&entry.sets);
+    }
     Some(board)
+}
+
+/// A board entry's settings come from the published file, which is untrusted:
+/// keep the switches this launcher knows and the `VKD3D_` ones, and drop the
+/// rest (#76). A key the shell's `${!k}` would evaluate (`PATH[$(command)]`),
+/// or a name that changes what runs (`LD_PRELOAD`), never reaches a profile;
+/// a value long enough to be a payload goes with them.
+pub(crate) fn board_sets(sets: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    sets.iter()
+        .filter(|(k, v)| {
+            k.len() <= 64
+                && v.len() <= 512
+                && (crate::switches::describe(k).is_some() || k.starts_with("VKD3D_"))
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// The repository root: `NULLIFIER_ROOT`, the working directory, or one of
@@ -427,6 +446,26 @@ pub(crate) fn game_label(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_board_entry_keeps_only_the_switches_this_launcher_knows() {
+        let mut sets = BTreeMap::new();
+        sets.insert("VICTORY_LATE_WAIT".into(), "3".into());
+        sets.insert("VKD3D_DEBUG".into(), "warn".into());
+        sets.insert("PATH[$(touch /tmp/marker)]".into(), "1".into());
+        sets.insert("LD_PRELOAD".into(), "/tmp/x.so".into());
+        sets.insert("VICTORY_WIDE_BACK".into(), "x".repeat(600));
+        let kept = board_sets(&sets);
+        assert!(kept.contains_key("VICTORY_LATE_WAIT"));
+        assert!(kept.contains_key("VKD3D_DEBUG"));
+        assert!(!kept.contains_key("PATH[$(touch /tmp/marker)]"));
+        assert!(!kept.contains_key("LD_PRELOAD"));
+        assert!(
+            !kept.contains_key("VICTORY_WIDE_BACK"),
+            "a long value is dropped"
+        );
+        assert_eq!(kept.len(), 2);
+    }
 
     #[test]
     fn a_shared_log_has_no_home_paths_addresses_or_mail() {
