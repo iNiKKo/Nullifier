@@ -1475,6 +1475,15 @@ mod host {
             idle("controller mode");
             return (0.0, 0.0, 0.0, 0.0);
         }
+        // The old automatic capture is off: the pointer is not hidden, clipped
+        // or recentred, and its buttons are not the triggers, so a focused
+        // window still leaves the mouse to the player. Capture is asked for
+        // with `1` in the mouse-capture change, which replaces this guard.
+        // `VICTORY_MOUSE_CAPTURE=1` brings the old behaviour back for a test.
+        if std::env::var_os("VICTORY_MOUSE_CAPTURE").is_none() {
+            restore_cursor();
+            return (0.0, 0.0, 0.0, 0.0);
+        }
         if !focused() {
             restore_cursor();
             idle("window not focused");
