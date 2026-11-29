@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+use windows::Win32::System::Threading::{AttachThreadInput, CreateEventW, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, w};
 
@@ -7053,6 +7053,9 @@ struct Presenter {
     /// again once that one has finished).
     ahead: Vec<(HostList, u64)>,
     hwnd: HWND,
+    /// When the title first presented: the foreground is asked for once the
+    /// title has had time to initialise, not on its first frame.
+    born: std::time::Instant,
     meter: Meter,
 }
 
@@ -7515,6 +7518,9 @@ impl Host {
             }
             pace_frame();
             let _ = p.swap_chain.Present(present_interval(), DXGI_PRESENT(0));
+            if p.born.elapsed().as_secs_f32() >= 10.0 {
+                take_foreground(p.hwnd);
+            }
             p.meter.read_back = read_now;
             p.meter.frame(p.hwnd);
             #[cfg(feature = "diagnostics")]
@@ -7562,6 +7568,7 @@ impl Host {
                 height,
                 format,
                 copy,
+                born: std::time::Instant::now(),
                 ahead: Vec::new(),
                 hwnd,
                 meter: Meter::new(),
@@ -7572,6 +7579,41 @@ impl Host {
 
 /// A visible top-level window of this process: the one the title made, if
 /// it made one.
+/// Asks for the foreground once: the title's own window never did, so the game
+/// starts behind whatever launched it.
+///
+/// Two things matter here. It runs ten seconds after the first present, not on
+/// it: showing or raising the window that early reaches the title's window
+/// procedure before the title is ready and faults it (a write to 0, seen at
+/// `victory-image+0x2215c35`). And a background process cannot take the
+/// foreground on its own; joined to the foreground thread's input queue, it
+/// can. If the player has switched away by then the request is refused, once.
+fn take_foreground(hwnd: HWND) {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if TAKEN.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: plain window calls on a window of this process.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        let mut process = 0;
+        let foreground_thread = if foreground.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, Some(&mut process))
+        };
+        let this = windows::Win32::System::Threading::GetCurrentThreadId();
+        let attached = foreground_thread != 0
+            && foreground_thread != this
+            && AttachThreadInput(this, foreground_thread, true).as_bool();
+        let focused = SetForegroundWindow(hwnd).as_bool();
+        if attached {
+            let _ = AttachThreadInput(this, foreground_thread, false);
+        }
+        tracing::info!(focused, attached, "asked for the foreground");
+    }
+}
+
 fn title_window() -> Option<HWND> {
     extern "system" fn visit(hwnd: HWND, found: LPARAM) -> windows::core::BOOL {
         let mut process = 0;
