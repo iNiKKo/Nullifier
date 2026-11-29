@@ -568,6 +568,12 @@ pub(crate) fn warnings(settings: &Settings, hw: &Hardware) -> Vec<String> {
             out.push(format!("Textures are rechecked every {every} frames: this is a diagnostic, and the hashing costs a frame every pass. The AMD profiles use 8 with 2,048 looks."));
         }
     }
+    if sets
+        .get("VICTORY_SKIP_PIPELINES")
+        .is_some_and(|v| v.contains("e3730d3d043e0d90"))
+    {
+        out.push("The skin-SSS passes are skipped: the material still samples their buffers, and one run with this set lost the device. Use it for a single comparison, not for play.".into());
+    }
     if sets.contains_key("VICTORY_JOIN_COPIES") {
         out.push(
             "Joined copies can crash the graphics driver; it did before on this project.".into(),

@@ -3224,3 +3224,19 @@ levels frame to frame, which is the camera and the light. No large black
 region appeared or disappeared in this shot. That is a check, not a clean
 bill: the reported flicker was on posters, books and walls from other
 angles, and this shot has none in view.
+
+## 3.50 A 100-frame texture check, and the SSS skip can lose the device (2026-11-29)
+
+With the corrected profile, frames 1500-1600 of the opening room were
+captured one by one. The share of black pixels was **11.111% in every one of
+the 100 frames** - the letterbox bars only. No frame had a black patch
+appear and go; the largest mean-brightness jump is at 1535 -> 1536, a cut
+in the shot. This scene has no poster or book in view, so the reported
+from-another-angle flicker is neither reproduced nor cleared.
+
+The skin-SSS comparison did not finish: a run with
+`VICTORY_SKIP_PIPELINES=e3730d3d043e0d90,49460c1d1b5fafa0,139e01b0f71621d9`
+lost the device (`0x887A0005`, two submissions ahead) before frame 1500,
+while the same run without the skip did not. Dropping passes that write the
+SSS buffers can leave their consumers reading an unwritten target, so the
+skip is a diagnostic only; the launcher's warning says so.
