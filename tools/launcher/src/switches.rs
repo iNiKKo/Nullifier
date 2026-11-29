@@ -385,6 +385,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "The game's own limiter is given this rate (and its shortest timer step follows it), instead of its 30 frames a second. With our own wait off (VICTORY_FRAME_INTERVAL_MS=0) a frame no longer waits for the next 33.3 ms tick.",
             "59 when the cap is lifted, as in the measured Series S sets; leave unset to keep the title's own rate.",
         ),
+        "VICTORY_WINDOW_KB" | "VICTORY_WINDOW_TAILS" => d(
+            "Memory window size",
+            "Copies of title memory the title never named a length for are cut into windows on this grid (a power of two, at least 64 KiB); with tails on, a window begins at the ask rather than at the line below it. Smaller windows copy less memory nothing asked for, at the cost of more windows.",
+            "1,024 KiB with tails on the measured sets (4,096 without the switch). Leave unset for the default.",
+        ),
         "VICTORY_SYNC_GROUPED" => d(
             "Grouped updates of the card's copies",
             "The changes sent to the card's copies before each batch of work are recorded together and then checked together, so the card waits once and not once for each copy.",
