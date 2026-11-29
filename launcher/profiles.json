@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "_comment": [
+    "One profile matrix for every platform. The launchers (bash on Linux/macOS,",
+    "PowerShell on Windows) both read this file; nobody hard-codes switches.",
+    "Selection: the first profile whose match.os and match.vendor apply, with",
+    "optional vram_min_mb / vram_max_mb bounds. Later profiles are fallbacks.",
+    "Every number here was measured or taken from a test report; see docs/FORK.md,",
+    "and do not add a value that has not been measured on that platform."
+  ],
+  "defaults": {
+    "VICTORY_LOG": "info"
+  },
+  "profiles": [
+    {
+      "name": "linux-amd-16gb",
+      "match": {
+        "os": "linux",
+        "vendor": "amd",
+        "vram_min_mb": 13000
+      },
+      "confidence": "measured",
+      "sets": {
+        "VICTORY_TEXTURE_NO_WAIT": "0",
+        "VICTORY_LATE_WAIT": "1",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MB": "1024",
+        "VICTORY_TEXTURE_BUDGET_MB": "10240",
+        "VICTORY_TEXTURE_QUEUE_MB": "1024",
+        "VICTORY_TEXTURE_QUEUE_MS": "1000",
+        "VICTORY_HEAP_RECHECK_EVERY": "8",
+        "VICTORY_INDIRECT_WINDOW": "1",
+        "VICTORY_INDIRECT_RUNS": "1",
+        "VICTORY_CARD_HASH_LANES": "1",
+        "VICTORY_HEAP_RECHECK_LOOKS": "2048",
+        "VICTORY_CARD_AWAKE": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_WC_NO_BACK": "1",
+        "VICTORY_WC_NO_BACK_MIN_KB": "1024",
+        "VICTORY_CARD_REHASH_RUNS": "1"
+      },
+      "note": "RX 9070 XT, Mesa 26.3.1. 512 MB card buffers: median 0.60-0.70 fps, 10th percentile 0.30-0.40 vs 0.10 at 1024 (two sweeps, 0 removals) - the steadiest configuration measured. Do not raise LATE_WAIT: 3 removes the device. Texture budget 4096 MB: texture phase 350 -> 40-48 ms, frame 1,464-1,976 -> 1,046-1,182 ms, median 0.80-1.00 (two runs, no removals). The budget is a trigger now (10240 MB on 16 GB, 6144 on 8 GB): past it the card's free memory decides, because 4 GB refused copies with 7.4 GB of VRAM free and shed 2.2 GB in one 5 s window (the black/textured flicker); 12,288 MB made no such refusal. VICTORY_TEXTURE_NO_WAIT=0 (wait for a texture's upload rather than show it black) measured the same 11.5-13.3 fps over 150 s here, so the AMD profiles wait; streamed textures are also looked at again every 8 frames with up to 2,048 looks a pass (the stale window is under a second at 10 fps; 32 frames left 250-310 old contents after 200 s without it). Section views on by default under Wine (code, not a variable): one mapping per section, view unmaps 44,000 -> 0, frame 1,203-1,448 -> 750-952 ms, median 0.80 -> 1.10-1.30 across three runs each. Indirect window + runs on (from #8/#9, AST/steve ports of fxceless): two quick runs each 3.95 fps / 255-259 ms against 3.05-3.25 default, p10 3.30, no removals. VICTORY_INDIRECT_WINDOW=0 or RUNS=0 if a long session ever loses the device. Card hash lanes on (from #11, astrosteveo): GPU phase 88-110 -> 31.7 ms, frame 226 -> 150 ms, median 4.45 -> 6.60/6.70 across two runs, no removals; NVIDIA measured 5.25-5.30 vs 4.40-4.65 by the author. VICTORY_CARD_HASH_LANES=0 turns it off. 1024 MB card buffers measured again on the current save's scene: 4.70/4.70 fps at 512 vs 5.50/5.60 at 1024 (four runs interleaved, p10 2.6-3.0 vs 2.5-3.4, 0 removals); the old 512 note was the opening scene before a save moved it. | 2026-11-29: card kept awake (CARD_AWAKE=1) only. The fork's TITLE_FPS=59 + FRAME_INTERVAL_MS=0 pair made the intro run at 500 fps and the world 6-7 fps here (9.3 before), so it is out; the 64 KiB buffer threshold is out too, one change at a time. | 2026-11-29: WC_NO_BACK=1 at 1024 KiB (big write-combined shader results stay on the card; the world was copying back 67 MB / 30 ms a frame); from trustno1-coder/VIctory-NVIDIA. | 2026-11-29 (2): buffer compares from 64 KiB move to the card (29 MB/frame was compared on the CPU), CARD_REHASH_RUNS joins 1,238 hash passes a frame, 1 MiB memory windows with tails, (the fork's two skipped shaders stay in: they touch faces). | 2026-11-29 (3): the 0.025 set measured worse (7.0-7.7 fps at 4,800 draws against 8.5 at 6,900 on 0.023): copies rose from 203 to 277 MB a frame with the 1 MiB windows, so the window pair, the 64 KiB compare threshold, rehash runs and WC_NO_BACK are out of the profile; only CARD_AWAKE stays. The code for them remains, off by default. | 2026-11-29 (4): WC_NO_BACK + CARD_REHASH_RUNS only, without the 1 MiB windows that cost 74 MB a frame. WC left 29 write-combined ranges on the card in the 0.025 run and cut copy-back from 67 to 50 MB; rehash joins 1,238 hash passes."
+    },
+    {
+      "name": "linux-amd-8gb",
+      "match": {
+        "os": "linux",
+        "vendor": "amd"
+      },
+      "confidence": "measured",
+      "sets": {
+        "VICTORY_TEXTURE_NO_WAIT": "0",
+        "VICTORY_LATE_WAIT": "1",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MB": "512",
+        "VICTORY_TEXTURE_BUDGET_MB": "6144",
+        "VICTORY_TEXTURE_QUEUE_MB": "512",
+        "VICTORY_TEXTURE_QUEUE_MS": "750",
+        "VICTORY_HEAP_RECHECK_EVERY": "8",
+        "VICTORY_INDIRECT_WINDOW": "1",
+        "VICTORY_INDIRECT_RUNS": "1",
+        "VICTORY_CARD_HASH_LANES": "1",
+        "VICTORY_HEAP_RECHECK_LOOKS": "2048",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1"
+      },
+      "note": "RX 9070 XT, Mesa 26.3.1. 512 MB card buffers: median 0.60-0.70 fps, 10th percentile 0.30-0.40 vs 0.10 at 1024 (two sweeps, 0 removals) - the steadiest configuration measured. Do not raise LATE_WAIT: 3 removes the device. Texture budget 4096 MB: texture phase 350 -> 40-48 ms, frame 1,464-1,976 -> 1,046-1,182 ms, median 0.80-1.00 (two runs, no removals). The budget is a trigger now (10240 MB on 16 GB, 6144 on 8 GB): past it the card's free memory decides, because 4 GB refused copies with 7.4 GB of VRAM free and shed 2.2 GB in one 5 s window (the black/textured flicker); 12,288 MB made no such refusal. VICTORY_TEXTURE_NO_WAIT=0 (wait for a texture's upload rather than show it black) measured the same 11.5-13.3 fps over 150 s here, so the AMD profiles wait; streamed textures are also looked at again every 8 frames with up to 2,048 looks a pass (the stale window is under a second at 10 fps; 32 frames left 250-310 old contents after 200 s without it). Section views on by default under Wine (code, not a variable): one mapping per section, view unmaps 44,000 -> 0, frame 1,203-1,448 -> 750-952 ms, median 0.80 -> 1.10-1.30 across three runs each. Indirect window + runs on (from #8/#9, AST/steve ports of fxceless): two quick runs each 3.95 fps / 255-259 ms against 3.05-3.25 default, p10 3.30, no removals. VICTORY_INDIRECT_WINDOW=0 or RUNS=0 if a long session ever loses the device. Card hash lanes on (from #11, astrosteveo): GPU phase 88-110 -> 31.7 ms, frame 226 -> 150 ms, median 4.45 -> 6.60/6.70 across two runs, no removals; NVIDIA measured 5.25-5.30 vs 4.40-4.65 by the author. VICTORY_CARD_HASH_LANES=0 turns it off."
+    },
+    {
+      "name": "linux-nvidia-16gb",
+      "match": {
+        "os": "linux",
+        "vendor": "nvidia",
+        "vram_min_mb": 13000
+      },
+      "confidence": "measured",
+      "sets": {
+        "VICTORY_TEXTURE_NO_WAIT": "1",
+        "VICTORY_LATE_WAIT": "3",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MIN_KB": "64",
+        "VICTORY_CARD_BUFFERS_MB": "2048",
+        "VICTORY_SYNC_GROUPED": "1",
+        "VICTORY_FILL_AHEAD": "1",
+        "VICTORY_CULL_RANGES": "1",
+        "VKD3D_DISABLE_EXTENSIONS": "VK_NV_raw_access_chains",
+        "VICTORY_INDIRECT_RUNS": "1",
+        "VICTORY_CARD_HASH_LANES": "1",
+        "VICTORY_RELAY": "2",
+        "VICTORY_RELAY_QUEUE": "1",
+        "VICTORY_BACK_OWN_VIEW": "1",
+        "VICTORY_ALIAS_LAZY": "1"
+      },
+      "note": "RTX 5080 16 GB, NVIDIA 620.73.04, Proton Experimental 11.0-20261112, the wineserver from tools/build-wineserver.sh, main at 6f3375d. Nine runs in turn: 4.30 / 4.30 / 4.30 fps with the linux-nvidia values, 5.20 / 5.20 / 5.20 with VICTORY_INDIRECT_RUNS=1 too, 6.20 / 5.85 / 5.75 with VICTORY_LATE_WAIT=3 as well; frame at 3,000 draws 226 -> 189 -> 169 ms; no removals, and none in a 20-minute run of this profile (6.30 fps) or in a run with Proton's own wineserver. LATE_WAIT 3 removes the device on AMD under Linux: set VICTORY_LATE_WAIT=1 first if a session here loses it. Not measured: NVIDIA cards under 16 GB (they keep linux-nvidia), other driver versions, play beyond the first scene after the opening. The relay with a copy queue of its own, the copy-back through the layer's own view and lazy tracking of title writes (VICTORY_RELAY=2, VICTORY_RELAY_QUEUE=1, VICTORY_BACK_OWN_VIEW=1, VICTORY_ALIAS_LAZY=1; docs/FINDINGS.md 2.12, 2.14, 2.18 and 2.20), 200 s runs in turn at 5aa7b69: 5.10 / 5.40 / 5.35 fps without them and 6.00 / 5.90 / 5.70 with the relay and its queue; in a later set 6.00 / 5.40 / 5.80 with those two and 6.20 / 6.40 / 6.50 with all four; frame at 3,000 draws 175 -> 157 -> 148 ms. No removals in 33 runs of 200 s with the relay and its queue, nor in two 20-minute runs with all four (7.10 fps at 3840x2160 output, 9.70 fps with VICTORY_OUTPUT=2560x1440). Set VICTORY_RELAY=0 first, then VICTORY_LATE_WAIT=1, if a session here loses the device. Not measured with these four: AMD (the relay is not safe under RADV), Windows, NVIDIA cards under 16 GB. Every title buffer's copy in the card's memory (VICTORY_CARD_BUFFERS_MIN_KB=64, VICTORY_CARD_BUFFERS_MB=2048; docs/FINDINGS.md 2.23): atomics on small buffers no longer cross the bus; 200 s runs in turn at 2560x1440 output, medians by 200 draws or more: 8.80 / 9.20 / 9.40 fps before, 10.80 / 11.20 / 10.80 with it; no removals. With the list that sends changes up grouped as well (VICTORY_SYNC_GROUPED=1; docs/FINDINGS.md 2.24), at main f5c728c: 11.00 / 11.60 / 10.90 fps without it, 11.90 / 11.60 / 11.70 with it; no removals. With fills of upload memory that do not wait for submissions sent ahead as well (VICTORY_FILL_AHEAD=1; docs/FINDINGS.md 2.26), on the code of 2.25: 12.80 / 12.40 / 12.30 fps without it, 12.90 / 13.40 / 13.10 with it; no removals, and its check found no fill that read bytes a submission then changed. If the log says that fills wait again, the check found one: report the line. With the stores of the title's culling programs bounded as well (VICTORY_CULL_RANGES=1; docs/FINDINGS.md 2.27), at main 1b905d4 with the change: 13.50 / 13.75 / 13.40 fps without it, 13.90 / 14.20 / 14.65 with it, and 13.70 against 14.65 over ten more rounds of 110 s runs; no removals; a diagnostics build with VICTORY_CULL_RANGES=check found no byte stored outside a bound in the opening and the first scene of the world. Not measured: later scenes. Unset it first if objects go missing or flicker in a later scene, and report it."
+    },
+    {
+      "name": "linux-nvidia",
+      "match": {
+        "os": "linux",
+        "vendor": "nvidia"
+      },
+      "confidence": "reported",
+      "sets": {
+        "VICTORY_TEXTURE_NO_WAIT": "1",
+        "VICTORY_LATE_WAIT": "1",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MB": "1024",
+        "VKD3D_DISABLE_EXTENSIONS": "VK_NV_raw_access_chains",
+        "VICTORY_CARD_HASH_LANES": "1"
+      },
+      "note": "Issue #6 (RTX 5070 Ti, 1.85-1.97 fps): raw access chains must be off under vkd3d-proton. Card hash lanes on (from #11, astrosteveo): GPU phase 88-110 -> 31.7 ms, frame 226 -> 150 ms, median 4.45 -> 6.60/6.70 across two runs, no removals; NVIDIA measured 5.25-5.30 vs 4.40-4.65 by the author. VICTORY_CARD_HASH_LANES=0 turns it off."
+    },
+    {
+      "name": "linux-other",
+      "match": {
+        "os": "linux",
+        "vendor": "*"
+      },
+      "confidence": "untested",
+      "sets": {
+        "VICTORY_TEXTURE_NO_WAIT": "1",
+        "VICTORY_LATE_WAIT": "1",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MB": "512"
+      },
+      "note": "Intel/other Vulkan drivers: mesh shaders and SM 6.6 required. Report results, then promote to a measured profile."
+    },
+    {
+      "name": "windows-amd",
+      "match": {
+        "os": "windows",
+        "vendor": "amd"
+      },
+      "confidence": "reported",
+      "sets": {
+        "VICTORY_LATE_WAIT": "3",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MB": "1024"
+      },
+      "note": "README combo. If the Adrenalin DXIL compiler crashes (amdxc64.dll), add VICTORY_SHADER_OPT=59 (issue #422) and the RDNA4 skips from issue #3."
+    },
+    {
+      "name": "windows-nvidia",
+      "match": {
+        "os": "windows",
+        "vendor": "nvidia"
+      },
+      "confidence": "ported",
+      "sets": {
+        "VICTORY_RELAY": "2",
+        "VICTORY_LATE_WAIT": "3",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MB": "1024",
+        "VICTORY_TEXTURE_NO_WAIT": "1",
+        "VICTORY_INDIRECT_RUNS": "1",
+        "VICTORY_CARD_HASH_LANES": "1",
+        "VICTORY_FRAME_INTERVAL_MS": "16.667"
+      },
+      "note": "Windows + NVIDIA. Ported from the measured linux-nvidia-16gb set (INDIRECT_RUNS 4.30 -> 5.20 fps, CARD_HASH_LANES 4.40 -> 5.25, both RTX 5080; TEXTURE_NO_WAIT from every measured NVIDIA profile) and the Windows set from trustno1-coder/VIctory-NVIDIA. The title's own 30 fps cap is lifted to 60 (VICTORY_FRAME_INTERVAL_MS=16.667); it only shows where the card renders faster than 33 ms. Not yet measured on Windows: report the fps and any device removal. If a session loses the device, set VICTORY_RELAY=0, then VICTORY_LATE_WAIT=1. A first Windows set is in docs/FORK.md (RTX 4090, main @ 47d9a33: 8.15-8.25 fps over three runs, no device removed, picture correct)."
+    },
+    {
+      "name": "windows-other",
+      "match": {
+        "os": "windows",
+        "vendor": "*"
+      },
+      "confidence": "untested",
+      "sets": {
+        "VICTORY_LATE_WAIT": "3",
+        "VICTORY_WIDE_BACK": "1",
+        "VICTORY_CARD_BUFFERS_MIN_MB": "1",
+        "VICTORY_CARD_BUFFERS_MB": "512"
+      },
+      "note": "Requires a D3D12 GPU with SM 6.6 and mesh shaders."
+    }
+  ],
+  "overrides": [
+    {
+      "name": "safe",
+      "cli": "--safe",
+      "sets": {
+        "VICTORY_LATE_WAIT": "0",
+        "VICTORY_WIDE_BACK": "0",
+        "VICTORY_RELAY": "0",
+        "VICTORY_JOIN_COPIES": "0"
+      },
+      "note": "No submissions ahead of the fence. Slowest, most stable. Use it when a run dies with 'device removed'."
+    },
+    {
+      "name": "diagnostics",
+      "cli": "--diagnostics",
+      "sets": {
+        "VICTORY_LOG": "victory_gpu=debug,info"
+      },
+      "note": "Verbose GPU logging for bug reports."
+    }
+  ]
+}
