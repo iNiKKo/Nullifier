@@ -218,6 +218,22 @@ fn mark_read() {
 #[cfg(not(windows))]
 fn mark_read() {}
 
+/// Posted to the title's window when the mouse is taken (1) or given back
+/// (0), so the cursor is hidden on the thread that owns it.
+pub(crate) const CURSOR_MSG: u32 = 0x8000 + 0x21;
+
+/// Whether the player has taken the mouse (`1`): the window procedure hides
+/// the cursor while it is true.
+#[cfg(windows)]
+pub(crate) fn mouse_captured() -> bool {
+    host::captured()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn mouse_captured() -> bool {
+    false
+}
+
 /// Mouse look: right stick from cursor movement, opt-in (see the host module).
 #[cfg(windows)]
 fn mouse_stick(capture: bool) -> (f32, f32, f32, f32) {
@@ -1194,7 +1210,7 @@ mod host {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::LazyLock;
 
-    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -1209,8 +1225,8 @@ mod host {
         XInputSetState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow,
-        GetWindowThreadProcessId, SetCursorPos, ShowCursor,
+        ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
+        PostMessageW, SetCursorPos,
     };
 
     use super::*;
@@ -1395,13 +1411,15 @@ mod host {
             .unwrap_or(true)
     });
 
-    static CURSOR_HIDDEN: AtomicBool = AtomicBool::new(false);
     static CURSOR_CLIPPED: AtomicBool = AtomicBool::new(false);
     /// The player took the pointer with `1`: it is hidden and clipped only
     /// then, so a focused window can still be moved and clicked.
     static CAPTURED: AtomicBool = AtomicBool::new(false);
     /// `1` was down at the last read, so one press toggles once.
     static ONE_DOWN: AtomicBool = AtomicBool::new(false);
+    /// The window told to hide or show the cursor: the one that had focus
+    /// when the mouse was taken.
+    static CAPTURE_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
     /// The recent hand speed in pixels per second.
     static SMOOTH: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.0, 0.0));
     /// The last two times the title read the fallback pad, to learn how long
@@ -1429,13 +1447,20 @@ mod host {
             .clamp(0.10, 0.45)
     }
 
-    fn hide_cursor() {
-        if !CURSOR_HIDDEN.swap(true, Ordering::Relaxed) {
-            // SAFETY: a plain call; hide once and show once (see restore).
-            unsafe {
-                ShowCursor(0);
-            }
+    /// Asks `hwnd` (on its own thread) to hide the cursor when `hide`, or to
+    /// balance the hiding when not.
+    fn notify_cursor(hwnd: HWND, hide: bool) {
+        if hwnd.is_null() {
+            return;
         }
+        // SAFETY: a plain post to a live window; a gone window fails.
+        unsafe {
+            PostMessageW(hwnd, super::CURSOR_MSG, usize::from(hide), 0);
+        }
+    }
+
+    pub(super) fn captured() -> bool {
+        CAPTURED.load(Ordering::Relaxed)
     }
 
     fn restore_cursor() {
@@ -1446,12 +1471,6 @@ mod host {
             // SAFETY: balances the clip below.
             unsafe {
                 ClipCursor(std::ptr::null());
-            }
-        }
-        if CURSOR_HIDDEN.swap(false, Ordering::Relaxed) {
-            // SAFETY: balances the hide above.
-            unsafe {
-                ShowCursor(1);
             }
         }
     }
@@ -1501,23 +1520,39 @@ mod host {
             state.2 = down;
             sens * state.0
         };
+        if !focused() {
+            if CAPTURED.swap(false, Ordering::Relaxed) {
+                // SAFETY: the handle was stored when the mouse was taken.
+                let hwnd = CAPTURE_HWND.load(Ordering::Relaxed) as HWND;
+                notify_cursor(hwnd, false);
+            }
+            restore_cursor();
+            idle("window not focused; press 1 to capture the mouse");
+            return (0.0, 0.0, 0.0, 0.0);
+        }
         // The pointer is taken only when the player asks (`1`); losing focus
-        // gives it back and the next `1` takes it again.
+        // gives it back and the next `1` takes it again. This comes after the
+        // focus check, so a `1` typed in another window cannot take it.
         if capture_pressed && !ONE_DOWN.swap(true, Ordering::Relaxed) {
             let taken = !CAPTURED.load(Ordering::Relaxed);
             CAPTURED.store(taken, Ordering::Relaxed);
             tracing::info!(captured = taken, "mouse capture");
+            // SAFETY: plain window query and post; null is handled inside.
+            let hwnd = unsafe {
+                if taken {
+                    let window = GetForegroundWindow();
+                    CAPTURE_HWND.store(window as isize, Ordering::Relaxed);
+                    window
+                } else {
+                    CAPTURE_HWND.load(Ordering::Relaxed) as HWND
+                }
+            };
+            notify_cursor(hwnd, taken);
             if !taken {
                 restore_cursor();
             }
         } else if !capture_pressed {
             ONE_DOWN.store(false, Ordering::Relaxed);
-        }
-        if !focused() {
-            CAPTURED.store(false, Ordering::Relaxed);
-            restore_cursor();
-            idle("window not focused; press 1 to capture the mouse");
-            return (0.0, 0.0, 0.0, 0.0);
         }
         if !CAPTURED.load(Ordering::Relaxed) {
             restore_cursor();
@@ -1572,7 +1607,6 @@ mod host {
             };
             ClipCursor(&clip);
             CURSOR_CLIPPED.store(true, Ordering::Relaxed);
-            hide_cursor();
 
             let centre = POINT {
                 x: top_left.x + (bottom_right.x - top_left.x) / 2,
