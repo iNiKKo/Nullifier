@@ -141,10 +141,11 @@ without that work first.
 ## Status
 
 `VICTORY_CARD_AWAKE` is ported (`crates/victory-gpu/src/host/awake.rs`, off by
-default, switched on in `linux-amd-16gb`). The same profile now also carries
-the fork's buffer-compare threshold (`CARD_BUFFERS_MIN_KB=64`) and its title
-rate pair (`TITLE_FPS=59`, `FRAME_INTERVAL_MS=0`); those three are measured on
-NVIDIA and await a run here.
+default, switched on in `linux-amd-16gb`). The fork's buffer-compare threshold
+(`CARD_BUFFERS_MIN_KB=64`) and its title-rate pair (`TITLE_FPS=59`,
+`FRAME_INTERVAL_MS=0`) were tried on 2026-11-29 and taken out: the pair made
+the intro play at about 500 fps and the world measured 6-7 fps against 9.3
+before it.
 
 ## What I would port first, in order
 

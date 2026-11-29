@@ -78,7 +78,7 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   `VICTORY_MOUSE_BUTTONS=0`. If it does nothing, the game log says why every
   five seconds (`mouse look idle` with the reason).
 * **Community** — each run records the **translation layer** version (the
-  title window's `v0.022` build string) and the launcher version separately;
+  title window's `v0.023` build string) and the launcher version separately;
   a nickname, **where** in the game the run was and **notes**
   (pop-in, flicker, HUD, crashes), then **Share last run**: it adds a local
   entry and copies a JSON block. Each entry keeps the Nullifier version, title
@@ -462,6 +462,6 @@ desktop*. On Linux it writes `~/Desktop/nullifier-launcher.desktop` (or
 `.lnk` through PowerShell with `tools/launcher/assets/icon.ico`.
 
 **Names and versions.** The window is **Nullifier Launcher**; the rail shows
-`app 0.0.40` and, on the same line, `layer v0.022`. The game's title bar says
-`Nullifier Layer v0.022`. The app and the compatibility layer are separate
+`app 0.0.40` and, on the same line, `layer v0.023`. The game's title bar says
+`Nullifier Layer v0.023`. The app and the compatibility layer are separate
 builds and can differ.
