@@ -549,10 +549,12 @@ INFO victory_gpu::host: 4.4 fps, 227.0 ms/frame (90.0 preparing: copies 70.0 ms 
             &root,
             &["remote", "add", "origin", remote.to_str().unwrap()],
         );
-        let mut entry = CommunityEntry::default();
-        entry.name = "tester".into();
-        entry.when = 42;
-        entry.log = "log".into();
+        let entry = CommunityEntry {
+            name: "tester".into(),
+            when: 42,
+            log: "log".into(),
+            ..Default::default()
+        };
         let was = std::env::var_os("NULLIFIER_ROOT");
         std::env::set_var("NULLIFIER_ROOT", &root);
         let result = publish_board(&entry);
