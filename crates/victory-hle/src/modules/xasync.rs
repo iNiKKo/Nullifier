@@ -551,6 +551,9 @@ const OP_CLEANUP: u32 = 4;
 struct Call {
     /// The block's stamp for this call: see [`token`] (#90).
     token: u64,
+    /// The queue the call runs on, held so that closing the title's handle
+    /// does not pull it out from under a call still in flight (#93).
+    queue: Option<Arc<Queue>>,
     provider: Provider,
     context: usize,
     identity: usize,
@@ -646,11 +649,14 @@ pub fn XAsyncBegin(
     }
     let token = NEXT_CALL.fetch_add(1, Ordering::Relaxed);
     set_token(block, token);
+    // SAFETY: a block in flight is valid; its queue is the call's.
+    let queue = queue(unsafe { (*block).queue });
     let (status, size) = words(block);
     status.store(E_PENDING as u32 as usize, Ordering::Release);
     size.store(0, Ordering::Release);
     let call = Arc::new(Call {
         token,
+        queue,
         provider,
         context: context as usize,
         identity: identity as usize,
@@ -673,6 +679,8 @@ pub fn XAsyncSchedule(block: *mut AsyncBlock, delay_ms: u32) -> HRESULT {
     struct Scheduled {
         block: *mut AsyncBlock,
         token: u64,
+        /// Kept while the work runs, so the queue outlives a closed handle.
+        _queue: Arc<Queue>,
     }
     extern "system" fn work(context: *mut c_void, canceled: bool) {
         // SAFETY: boxed below; freed here.
@@ -692,30 +700,23 @@ pub fn XAsyncSchedule(block: *mut AsyncBlock, delay_ms: u32) -> HRESULT {
             XAsyncComplete(block, hr, 0);
         }
     }
-    if call(block).is_none() {
+    let Some(call) = call(block) else {
         return E_INVALIDARG;
-    }
+    };
+    let Some(queue) = call.queue.clone() else {
+        return E_INVALIDARG;
+    };
     let scheduled = Box::into_raw(Box::new(Scheduled {
         block,
         token: token(block),
+        _queue: queue.clone(),
     }));
-    // SAFETY: a block in flight is valid.
-    let handle = unsafe { (*block).queue };
-    match queue(handle) {
-        Some(queue) => {
-            let hr = queue.submit(WORK, delay_ms, Task::new(scheduled.cast(), work));
-            if hr < 0 {
-                // SAFETY: refused before it was queued; still ours.
-                drop(unsafe { Box::from_raw(scheduled) });
-            }
-            hr
-        }
-        None => {
-            // SAFETY: as above.
-            drop(unsafe { Box::from_raw(scheduled) });
-            E_INVALIDARG
-        }
+    let hr = queue.submit(WORK, delay_ms, Task::new(scheduled.cast(), work));
+    if hr < 0 {
+        // SAFETY: refused before it was queued; still ours.
+        drop(unsafe { Box::from_raw(scheduled) });
     }
+    hr
 }
 
 /// Records the result (the first one wins), wakes waiters and queues the
@@ -725,6 +726,9 @@ pub fn XAsyncComplete(block: *mut AsyncBlock, result: HRESULT, required_size: us
     struct Completion {
         block: *mut AsyncBlock,
         token: u64,
+        /// Kept while the callback runs: the call's own queue may have been
+        /// closed by then (#93).
+        _queue: Arc<Queue>,
     }
     extern "system" fn complete(context: *mut c_void, _canceled: bool) {
         // SAFETY: boxed below; freed here.
@@ -749,7 +753,7 @@ pub fn XAsyncComplete(block: *mut AsyncBlock, result: HRESULT, required_size: us
     // Read before publishing: once the status is set, the title may free
     // the block.
     // SAFETY: a block in flight is valid.
-    let (handle, routine) = unsafe { ((*block).queue, (*block).callback) };
+    let routine = unsafe { (*block).callback };
     let (status, size) = words(block);
     if result < 0 || required_size == 0 {
         release(block);
@@ -759,15 +763,17 @@ pub fn XAsyncComplete(block: *mut AsyncBlock, result: HRESULT, required_size: us
     *done = true;
     call.finished.notify_all();
     drop(done);
-    if routine.is_some() {
+    if routine.is_some()
+        && let Some(queue) = call.queue.clone()
+    {
         let completion = Box::into_raw(Box::new(Completion {
             block,
             token: token(block),
+            _queue: queue.clone(),
         }));
         let task = Task::new(completion.cast(), complete);
-        match queue(handle) {
-            Some(queue) if queue.submit(COMPLETION, 0, task) == S_OK => {}
-            _ => task.run(true),
+        if queue.submit(COMPLETION, 0, task) != S_OK {
+            task.run(true);
         }
     }
 }
@@ -1665,5 +1671,52 @@ mod tests {
         assert_eq!(RAN.load(Ordering::SeqCst), 0, "the old task left the new call alone");
         assert_eq!(XAsyncGetStatus(&mut block, false), E_PENDING);
         XTaskQueueCloseHandle(q);
+    }
+
+    #[test]
+    fn a_pending_call_keeps_its_queue_alive() {
+        static DONE: AtomicBool = AtomicBool::new(false);
+        extern "system" fn completed(_: *mut AsyncBlock) {
+            DONE.store(true, Ordering::SeqCst);
+        }
+        extern "system" fn provider(op: u32, data: *const ProviderData) -> HRESULT {
+            // SAFETY: the runtime passes valid provider data.
+            let data = unsafe { &*data };
+            match op {
+                OP_BEGIN => XAsyncSchedule(data.block, 0),
+                OP_DO_WORK => {
+                    XAsyncComplete(data.block, S_OK, 0);
+                    S_OK
+                }
+                _ => S_OK,
+            }
+        }
+        let mut q = std::ptr::null();
+        assert_eq!(XTaskQueueCreate(0, 0, &mut q), S_OK);
+        let mut block = AsyncBlock {
+            queue: q,
+            context: std::ptr::null_mut(),
+            callback: Some(completed),
+            internal: [0; 4],
+        };
+        let identity = 0x93 as *const c_void;
+        assert_eq!(
+            XAsyncBegin(
+                &mut block,
+                std::ptr::null_mut(),
+                identity,
+                std::ptr::null(),
+                Some(provider)
+            ),
+            S_OK
+        );
+        // The title closes the handle while the call is still pending.
+        XTaskQueueCloseHandle(q);
+        DONE.store(false, Ordering::SeqCst);
+        // The block still names the queue; the call holds it, so both the work
+        // and the completion still have somewhere to run (#93).
+        assert!(XTaskQueueDispatch(block.queue, WORK, 0));
+        assert!(XTaskQueueDispatch(block.queue, COMPLETION, 0));
+        assert!(DONE.load(Ordering::SeqCst));
     }
 }
