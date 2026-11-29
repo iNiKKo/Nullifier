@@ -261,6 +261,23 @@ pub(crate) fn world_loaded(frame: &WorldFrame) -> bool {
         && frame.heap_ms.is_none_or(|ms| ms < 200.0)
 }
 
+/// Whether the last `want` frames are world frames whose rates are within
+/// `spread` of one another (a fraction; 0.10 is 10 %). The benchmark warms up
+/// until this holds, so its window starts on a scene that has stopped
+/// streaming rather than on the first heavy frames after a load.
+pub(crate) fn settled(frames: &[WorldFrame], want: usize, spread: f32) -> bool {
+    if want == 0 || frames.len() < want {
+        return false;
+    }
+    let tail = &frames[frames.len() - want..];
+    if !tail.iter().all(world_loaded) {
+        return false;
+    }
+    let hi = tail.iter().map(|f| f.fps).fold(0.0_f32, f32::max);
+    let lo = tail.iter().map(|f| f.fps).fold(f32::INFINITY, f32::min);
+    lo > 0.0 && (hi - lo) / lo <= spread
+}
+
 pub(crate) fn median(values: &mut [f32]) -> f32 {
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = values.len();
@@ -375,5 +392,36 @@ mod tests {
             world_fps(&format!("{menu}{streaming}{settled}")),
             vec![10.8]
         );
+    }
+
+    #[test]
+    fn the_benchmark_starts_only_on_a_steady_window() {
+        let line = |fps: f32, draws: u32| {
+            format!(
+                "INFO victory_gpu::host: {fps} fps, 100.0 ms/frame (1.0 preparing; 1.0 on the GPU), {draws} draws/frame, dropped 0 without a host pipeline (0 being made) and 0 indirect\n"
+            )
+        };
+        let steady = world_frames(&format!(
+            "{}{}{}",
+            line(9.6, 6000),
+            line(9.8, 6100),
+            line(10.2, 5900)
+        ));
+        assert!(settled(&steady, 3, 0.10), "within 10 % of one another");
+        assert!(settled(&steady, 2, 0.10), "the last two are enough");
+        assert!(!settled(&steady[..2], 3, 0.10), "not enough frames yet");
+
+        let uneven = world_frames(&format!(
+            "{}{}{}",
+            line(4.0, 9000),
+            line(9.6, 6000),
+            line(10.2, 5900)
+        ));
+        assert!(!settled(&uneven, 3, 0.10), "a slow frame breaks it");
+        assert!(settled(&uneven, 2, 0.10), "the last two are steady");
+
+        let menu = "INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame (1.0 preparing; 0.0 on the GPU), 13 draws/frame\n";
+        let with_menu = world_frames(&format!("{}{}{}", line(9.6, 6000), line(9.8, 6100), menu));
+        assert!(!settled(&with_menu, 2, 0.10), "a menu frame is not world");
     }
 }

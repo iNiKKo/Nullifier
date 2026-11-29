@@ -376,7 +376,7 @@ pub(crate) fn sanitize_log(raw: &str, settings: &Settings) -> String {
     }
 }
 
-/// Median of the world frame lines (under 10 fps; menus are 30), with the
+/// Median of the world frame lines (200 draws or more; menus have 13), with the
 /// last frame time, GPU time and draw count.
 pub(crate) fn world_stats(raw: &str) -> (Option<f32>, Option<f32>, Option<f32>, Option<u32>) {
     let clean = strip_ansi(raw);
@@ -510,10 +510,12 @@ INFO victory_gpu::host: 4.4 fps, 227.0 ms/frame (90.0 preparing: copies 70.0 ms 
             &root,
             &["remote", "add", "origin", remote.to_str().unwrap()],
         );
-        let mut entry = CommunityEntry::default();
-        entry.name = "tester".into();
-        entry.when = 42;
-        entry.log = "log".into();
+        let entry = CommunityEntry {
+            name: "tester".into(),
+            when: 42,
+            log: "log".into(),
+            ..Default::default()
+        };
         let was = std::env::var_os("NULLIFIER_ROOT");
         std::env::set_var("NULLIFIER_ROOT", &root);
         let result = publish_board(&entry);
