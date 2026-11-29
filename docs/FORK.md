@@ -382,6 +382,34 @@ made), so it is not the row; run 1 held it at 7.20 over 240 s (n=45). No
 `device removed` and no unhandled exception in any of the three runs, nor in the
 whole 8-minute first run.
 
+### RTX 4090 (24 GB), Windows 10.0.26300, NVIDIA 32.0.16.1742, `windows-nvidia-16gb`,
+3440×1440 output
+
+Six runs in turn, `A C A C A C`, 200 s world windows, from a save restored before
+every run so all six resume the same in-game time (otherwise day and night change
+the draw count). `A` is `windows-nvidia` as it was at `eeb0bcb`; `C` is the new
+`windows-nvidia-16gb`, which adds
+`VICTORY_CARD_BUFFERS_MIN_KB=64`, `VICTORY_CARD_BUFFERS_MB=2048`,
+`VICTORY_BACK_OWN_VIEW=1`, `VICTORY_ALIAS_LAZY=1`, `VICTORY_RELAY_QUEUE=1`,
+`VICTORY_SYNC_GROUPED=1`, `VICTORY_FILL_AHEAD=1` and `VICTORY_CULL_RANGES=1`.
+Median of world frames with 500 draws or more; the scene is a house on the water,
+8,000–9,300 draws a frame, not the opening.
+
+| Build | Settings | Median | n | Device removals | Picture |
+|---|---|---|---|---|---|
+| `main` @ `eeb0bcb` | profile as it was | 9.45 / 8.90 / 9.40 | 38 / 38 / 37 | 0 / 0 / 0 | correct: the same scene and light as the other arm |
+| `main` @ `eeb0bcb` | `windows-nvidia-16gb` | **12.75 / 12.70 / 12.00** | 38 / 37 / 37 | 0 / 0 / 0 | correct, matched near the same point of the sequence |
+
+Average phases, `A` against `C`: copies 18.6–19.1 -> 15.0–15.8 ms, the GPU phase
+31.2–31.6 -> 4.7–6.0 ms, copying back 50.1–51.1 -> 13.6–14.0 ms. An isolated 90 s
+screening with the card buffers and the relay queue only gave 10.0 -> 11.9 fps and
+copying back 50.4 -> 16.6 ms, so most of the copy-back is the queue's; the 200 s
+set does not separate it from the other seven. With the D3D12 debug layer on, a run
+of all eight reported no copy-queue message (its errors were the 32-lane shader
+refusals of #149 and the view-heap cap); no device was removed (#43).
+
+Not measured: the opening, other saves and scenes, AMD, cards under 16 GB.
+
 ### The texture ask (P0 probe, 2026-11-25)
 
 ~10,000 textures are asked whether they changed, every frame, at ~0.1 ms each:
