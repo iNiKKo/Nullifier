@@ -17,6 +17,59 @@ What this branch gives you today:
 - A Linux launcher for Wine: `Nullifier-NVIDIA.sh`, DLSS and frame generation
   off, our AMD profile's measured switches passed as `--set`.
 
+## For an NVIDIA tester (Windows)
+
+This branch is the branch to hand to someone with an RTX card. Windows is
+their engine's home platform; nothing here is NVIDIA-proprietary except the
+DLLs the tester downloads themselves.
+
+1. Clone this repository and check out the branch:
+
+   ```powershell
+   git clone https://github.com/iNiKKo/victory-universal
+   cd victory-universal
+   git checkout nvidia-engine
+   ```
+
+2. Install the pinned Rust toolchain (`rust-toolchain.toml`) and the Visual
+   Studio Build Tools with "Desktop development with C++".
+3. Fetch NVIDIA's Streamline files once (about 70 MB, from NVIDIA's GitHub,
+   checks their signature; DLSS and frame generation do nothing without
+   them):
+
+   ```powershell
+   .\Get-NVIDIA-DLSS.cmd
+   ```
+
+4. Build the runner:
+
+   ```powershell
+   cargo build --release -p victory
+   ```
+
+5. Play, with their measured Series X launcher:
+
+   ```powershell
+   scripts\play-nvidia.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -FrameGen
+   ```
+
+   or straight from the runner:
+
+   ```powershell
+   .\target\release\victory.exe play 'D:\Games\MyDump\game_scarlett_master.exe' --dlss quality --framegen 2
+   ```
+
+   `--framegen 2..6` needs an RTX 40 (2x) or RTX 50 (2x-6x) and hardware-
+   accelerated GPU scheduling on. RTX 20/30 fall back to AMD FSR 3 (2x) or
+   the third-party MFG Unlocker; `--fg-type auto` chooses.
+6. In the game, **F1** is their settings menu and **F3** the stats panel.
+   Settings, caches and logs go to `%LOCALAPPDATA%\victory`.
+
+What the tester should report: GPU and driver, the scene, rendered fps, shown
+fps with frame generation, and whether it ran past the first boat ride. Those
+numbers are the reason this branch exists; our AMD engine cannot run DLSS or
+DLSS-G at all.
+
 Build (Linux, cross-compiling):
 
 ```bash
