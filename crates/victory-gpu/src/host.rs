@@ -7364,6 +7364,7 @@ impl Meter {
         let Some(caption) = &self.caption else { return };
         #[cfg(windows)]
         crate::overlay::update(crate::overlay::Stats {
+            hwnd: hwnd.0 as usize,
             fps: fps as f32,
             ms: ms as f32,
             gpu_ms: gpu as f32,
