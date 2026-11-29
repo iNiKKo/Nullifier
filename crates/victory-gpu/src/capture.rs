@@ -530,6 +530,7 @@ fn half(h: u16) -> f32 {
     let (sign, exp, man) = ((h >> 15) as u32, ((h >> 10) & 0x1f) as i32, (h & 0x3ff) as f32);
     let v = match exp {
         0 => man * 2f32.powi(-24),
+        31 if man != 0.0 => f32::NAN,
         31 => f32::INFINITY,
         e => (1.0 + man / 1024.0) * 2f32.powi(e - 15),
     };
@@ -542,9 +543,49 @@ fn small_float(bits: u32, man: u32) -> f32 {
     let (exp, m) = ((bits >> man) & 0x1f, (bits & ((1 << man) - 1)) as f32);
     match exp {
         0 => m / (1 << man) as f32 * 2f32.powi(-14),
+        31 if m != 0.0 => f32::NAN,
         31 => f32::INFINITY,
         e => (1.0 + m / (1 << man) as f32) * 2f32.powi(e as i32 - 15),
     }
+}
+
+fn r32_integer_to_rgba(format: u32, words: impl Iterator<Item = u32>) -> Vec<u8> {
+    let signed = format == 43;
+    let mut values: Vec<i64> = words
+        .map(|word| if signed { i64::from(word as i32) } else { i64::from(word) })
+        .collect();
+    let first = values.first().copied().unwrap_or(0);
+    let (low, high) = values
+        .iter()
+        .copied()
+        .fold((first, first), |(low, high), value| (low.min(value), high.max(value)));
+    let range = (high - low).max(1);
+    let flat_nonzero = high == low && low != 0;
+    let mut out = Vec::with_capacity(values.len() * 4);
+    for &value in &values {
+        let grey = if flat_nonzero {
+            255
+        } else {
+            ((value - low) * 255 / range) as u8
+        };
+        out.extend([grey, grey, grey, 255]);
+    }
+    let total = values.len();
+    values.retain(|&value| value != 0);
+    let nonzero = values.len() as f64 / total.max(1) as f64;
+    for value in &mut values {
+        *value = value.abs();
+    }
+    let mut at = |q: f64| -> i64 {
+        if values.is_empty() {
+            return 0;
+        }
+        let k = ((values.len() - 1) as f64 * q).round() as usize;
+        *values.select_nth_unstable(k).1
+    };
+    let (p50, p99) = (at(0.5), at(0.99));
+    tracing::info!(format, low, high, p50, p99, nonzero, "target values");
+    out
 }
 
 /// Rows of a host format as 8-bit RGBA: 8-bit color as is, everything else
@@ -552,10 +593,17 @@ fn small_float(bits: u32, man: u32) -> f32 {
 /// channels: lowest black, highest white, as grey). `None` for formats not
 /// handled.
 fn to_rgba(format: u32, w: usize, h: usize, pitch: usize, rows: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(w * h * 4);
     let px = |x: usize, y: usize, n: usize| &rows[y * pitch + x * n..][..n];
     let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
     let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap_or([0; 4]));
+    // R32_UINT/SINT are integers, not float bits: scale their full span.
+    if matches!(format, 42 | 43) {
+        let words = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| u32_at(px(x, y, 4), 0));
+        return Some(r32_integer_to_rgba(format, words));
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
     // Channel values as floats, then scaled.
     type Decode = Box<dyn Fn(&[u8]) -> [f32; 3]>;
     let (n, decode): (usize, Decode) = match format {
@@ -833,6 +881,26 @@ pub(crate) fn recent_levels() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn half_and_packed_floats_classify_nan() {
+        use super::{half, small_float};
+        assert!(half(0x7c01).is_nan());
+        assert!(half(0xfe00).is_nan());
+        assert_eq!(half(0x7c00), f32::INFINITY);
+        assert!(small_float((31 << 6) | 1, 6).is_nan());
+        assert_eq!(small_float(31 << 6, 6), f32::INFINITY);
+    }
+
+    #[test]
+    fn r32_integers_keep_their_contrast() {
+        use super::to_rgba;
+        // Two R32_UINT words, 10 and 20.
+        let row: Vec<u8> = [10u32, 20u32].into_iter().flat_map(u32::to_le_bytes).collect();
+        let rgba = to_rgba(42, 2, 1, row.len(), &row).expect("R32_UINT");
+        assert_eq!(&rgba[..4], &[0, 0, 0, 255]);
+        assert_eq!(&rgba[4..], &[255, 255, 255, 255]);
+    }
+
     #[test]
     fn crc_matches_the_png_check_value() {
         assert_eq!(super::crc32(b"IEND"), 0xae42_6082);
