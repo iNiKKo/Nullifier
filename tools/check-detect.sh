@@ -69,4 +69,23 @@ check_relay() {
 check_relay 13000 '  VICTORY_RELAY=2' '  VICTORY_RELAY_QUEUE=1'
 check_relay 12999 '' ''
 check_relay 13000 '  VICTORY_RELAY=0' '  VICTORY_RELAY_QUEUE=1' VICTORY_RELAY=0
-echo "check-detect: ok (NVIDIA VRAM, profile boundary, user override, relay values)"
+
+# A profile's key is a variable name, or it is skipped before `${!k}`: bash
+# evaluates the subscript of an indirect expansion as arithmetic, so a key such
+# as `PATH[$(command)]` runs the command (#76). The plain switch beside it still
+# applies.
+MARKER="$T/injected"
+cat > "$T/bad-key.json" <<EOF
+{"profiles":[{"name":"custom","match":{},"sets":{"PATH[\$(touch $MARKER)]":"1","VICTORY_LATE_WAIT":"3"}}]}
+EOF
+out=$(VICTORY_PROFILES="$T/bad-key.json" "$HERE/launcher/nullifier-launch.sh" --profile custom --detect 2>&1)
+if [ -e "$MARKER" ]; then
+  echo "FAIL: a profile key that is not a variable name ran a command"
+  exit 1
+fi
+if ! grep -qxF "  VICTORY_LATE_WAIT=3" <<< "$out"; then
+  echo "FAIL: the plain switch beside the skipped key did not apply"
+  echo "$out"
+  exit 1
+fi
+echo "check-detect: ok (NVIDIA VRAM, profile boundary, user override, relay values, profile keys)"

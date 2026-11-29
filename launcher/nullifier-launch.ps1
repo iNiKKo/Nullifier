@@ -166,8 +166,15 @@ function Merge-Override($name) {
 if ($Safe)        { Merge-Override "safe" }
 if ($Diagnostics) { Merge-Override "diagnostics" }
 
-# Environment wins over the profile, so a contributor can A/B one switch.
+# A key is a plain variable name, as in the shell script, or it is skipped (#76):
+# a name with a subscript is not a switch, and a name such as LD_PRELOAD changes
+# what runs.
 foreach ($k in @($sets.Keys)) {
+  if ($k -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
+    Write-Warning "profile: skipping a key that is not a variable name: $k"
+    $sets.Remove($k)
+    continue
+  }
   if ([Environment]::GetEnvironmentVariable($k)) { $sets[$k] = [Environment]::GetEnvironmentVariable($k) }
   else { [Environment]::SetEnvironmentVariable($k, [string]$sets[$k], "Process") }
 }
