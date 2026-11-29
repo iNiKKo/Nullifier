@@ -455,6 +455,26 @@ fn queue_span(otherwise: std::time::Duration) -> std::time::Duration {
     .unwrap_or(otherwise)
 }
 
+/// Nanoseconds since the first ask, for [`texspk_ms`]'s deadline.
+fn now_ns() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
+}
+
+/// Milliseconds a frame's runs of the texture pass take together
+/// (`VICTORY_TEXSPK_PASS_MS`; unset: no such cap). The fork's launcher sets
+/// 8: a frame's texture work then stops at 8 ms and the rest waits for the
+/// next frame, instead of one pass spending up to `TEXTURE_QUEUE_MS`.
+fn texspk_ms() -> Option<u64> {
+    static MS: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| {
+        std::env::var("VICTORY_TEXSPK_PASS_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|ms| *ms > 0)
+    })
+}
+
 fn catching_up(more: std::time::Duration) -> bool {
     static SPENT: AtomicU64 = AtomicU64::new(0);
     static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -1695,10 +1715,18 @@ impl State {
         const LONG: u64 = 2_000;
         static FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
         static SPENT: AtomicU64 = AtomicU64::new(0);
+        // The moment this frame's texture work must stop (`texspk_ms`), 0
+        // for none: set when the frame changes, shared by its passes.
+        static DEADLINE: AtomicU64 = AtomicU64::new(0);
         let frame = crate::frame::current();
         if FRAME.swap(frame, Ordering::Relaxed) != frame {
             SPENT.store(0, Ordering::Relaxed);
+            let deadline = texspk_ms()
+                .map(|ms| now_ns().saturating_add(ms.saturating_mul(1_000_000)))
+                .unwrap_or(0);
+            DEADLINE.store(deadline, Ordering::Relaxed);
         }
+        let deadline = DEADLINE.load(Ordering::Relaxed);
         // No more of them are made while the card has no room
         // (`resource::room`): by what is alive now, not by what was ever
         // staged (4 GB in all, after which later textures stayed empty for
@@ -1766,7 +1794,10 @@ impl State {
         };
         let began = crate::clock::Stamp::now();
         for (index, write) in due {
-            if SPENT.load(Ordering::Relaxed) >= per_frame || began.elapsed() > span {
+            if SPENT.load(Ordering::Relaxed) >= per_frame
+                || began.elapsed() > span
+                || (deadline != 0 && now_ns() >= deadline)
+            {
                 break;
             }
             // A placed texture whose memory is not mapped (not streamed in
