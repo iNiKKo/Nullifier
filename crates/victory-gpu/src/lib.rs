@@ -17,6 +17,7 @@
 
 #[cfg(all(windows, feature = "diagnostics"))]
 mod capture;
+mod cores;
 mod clock;
 pub mod console;
 #[cfg(windows)]

@@ -186,6 +186,7 @@ pub(crate) fn applies(key: &str) -> Option<&'static str> {
         }
         "gamma" | "resolution" | "width" | "height" => "All systems (title setting)",
         "VICTORY_CARD_AWAKE" => "All systems",
+        "VICTORY_HELPER_PRIORITY" => "All systems; the NVIDIA profiles set it",
         "VICTORY_WC_NO_BACK" | "VICTORY_WC_NO_BACK_MIN_KB" => "All systems",
         "VICTORY_TITLE_FPS" => "All systems; patches the title",
         "fsr" | "ray_tracing" => "Not wired up yet",
@@ -302,6 +303,7 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_CARD_BUFFERS_MIN_MB", "1"),
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
     ("VICTORY_CARD_AWAKE", "1"),
+    ("VICTORY_HELPER_PRIORITY", "1"),
     ("VICTORY_WC_NO_BACK", "1"),
     ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
     ("VICTORY_TITLE_FPS", "59"),
@@ -374,6 +376,11 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Leave big write-combined results on the card",
             "The title's write-combined buffers are ones its CPU writes and does not read. Shader results in copies of a megabyte or more stay on the card instead of being compared, fetched and merged back into title memory every frame; small results (exposure and the like) still come back.",
             "On (1) with the cutoff at 1024 KiB on a 16 GB card. Turn it off if the picture goes dark or stale: small results the title reads back are the risk.",
+        ),
+        "VICTORY_HELPER_PRIORITY" => d(
+            "Raise the helper threads",
+            "The threads a frame waits for (the wide copy/compare pool, the late-wait and relay threads) run above normal priority, ahead of the title's threads and the list translators, so they are running when the submitting thread waits for them.",
+            "On in the NVIDIA profiles: the fork measured 8.6 to 9.6 fps and the card idle behind the submitting thread 24.7 to 13.2 ms on an i5-12400F and RTX 3060. Off elsewhere.",
         ),
         "VICTORY_CARD_AWAKE" => d(
             "Keep the card's clocks up",

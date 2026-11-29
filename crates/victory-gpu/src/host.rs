@@ -3091,7 +3091,12 @@ fn late_helper() {
 fn late_threads() {
     static HELPER: std::sync::Once = std::sync::Once::new();
     HELPER.call_once(|| {
-        if let Err(e) = std::thread::Builder::new().name("victory-late-wait".into()).spawn(late_helper) {
+        if let Err(e) = std::thread::Builder::new()
+            .name("victory-late-wait".into())
+            .spawn(|| {
+                crate::cores::raise_current();
+                late_helper()
+            }) {
             tracing::warn!(error = %e, "no thread to settle submissions sent ahead: they are settled by the calls that follow");
         }
         tracing::info!(
@@ -3101,7 +3106,12 @@ fn late_threads() {
         );
         if relay() {
             // Without it nothing would ever land.
-            if let Err(e) = std::thread::Builder::new().name("victory-relay".into()).spawn(relay_worker) {
+            if let Err(e) = std::thread::Builder::new()
+                .name("victory-relay".into())
+                .spawn(|| {
+                    crate::cores::raise_current();
+                    relay_worker()
+                }) {
                 fail(format_args!("no thread to land submissions sent ahead (VICTORY_RELAY=1): {e}"));
             }
             tracing::info!(
@@ -7365,7 +7375,7 @@ impl Meter {
         });
         // The fork's name and build, shown after the title's own caption.
         // Bumped by hand: this tree commits often and never cuts releases.
-        const BUILD: &str = "v0.027";
+        const BUILD: &str = "v0.028";
         let text = format!(
             " | Nullifier Layer {BUILD} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"
         );
