@@ -394,11 +394,16 @@ waits on this.
 
 ## Overlay, profilers and shared runs
 
-**In-game overlay.** Tools → *Overlay and profilers* turns on the engine's
-own overlay, a Win32 always-on-top window, so it works on Windows and under
-Wine alike. It shows frame rate and frame time, the GPU/copy/texture split,
-draws, VRAM, RAM, CPU cores, a frame-time graph and a stall count. `F10`
-hides or shows it. On Linux the same switch also enables MangoHud (frame
+**Windows overlay.** Tools → *Overlay and profilers* turns on the engine's
+own overlay on Windows (and under Wine): a Win32 always-on-top window, since
+MangoHud is not there. On Linux the same switch enables MangoHud instead; the
+engine overlay is the Windows answer. It sits at the title's client top-left
+and follows the window, showing frame rate and frame time, GPU time and
+utilisation (NVML, NVIDIA; `n/a` elsewhere), the copy/texture split, draws,
+VRAM, RAM, this process's working set, CPU cores, a frame-time graph and a
+stall count. It is only shown while the game has the foreground, so it never
+covers another application. `F10` hides or shows it, and the panel says so
+under the graph. On Linux the same switch also enables MangoHud (frame
 graph, temperatures, per-core load) as an extra layer: `Shift+F12` toggles
 that. The MangoHud layer is passed through
 `MANGOHUD=1 VK_LAYER_PATH=~/.local/share/vulkan/implicit_layer.d`; its
