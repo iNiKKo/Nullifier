@@ -185,12 +185,24 @@ impl Shader {
                         half_views = ?t.host.half_views,
                         "shader translated"
                     ),
-                    Err(e) => tracing::warn!(
-                        stage = self.stage,
-                        hash = %self.hash,
-                        error = %e,
-                        "shader does not translate; its pipelines' draws are dropped"
-                    ),
+                    Err(e) => {
+                        // `VICTORY_DUMP_REFUSED=<dir>`: save a shader that
+                        // does not translate, so it can be worked on offline.
+                        if let Some(dir) = std::env::var_os("VICTORY_DUMP_REFUSED") {
+                            let dir = std::path::PathBuf::from(dir);
+                            let _ = std::fs::create_dir_all(&dir);
+                            let _ = std::fs::write(
+                                dir.join(format!("{}.{}.cdxil", self.hash, self.stage)),
+                                &self.container,
+                            );
+                        }
+                        tracing::warn!(
+                            stage = self.stage,
+                            hash = %self.hash,
+                            error = %e,
+                            "shader does not translate; its pipelines' draws are dropped"
+                        )
+                    }
                 }
                 done.ok()
             })
