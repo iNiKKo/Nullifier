@@ -168,6 +168,40 @@ extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // Hide or show the cursor on this thread, which owns it. Both directions
+    // drive the display count to a known side rather than counting calls, so
+    // an earlier unbalanced hide cannot leave the pointer stuck.
+    if message == super::gameinput::CURSOR_MSG {
+        let mut calls = 0;
+        if wparam != 0 {
+            // SAFETY: plain calls on the window's own thread.
+            while unsafe { wm::ShowCursor(0) } >= 0 && calls < 16 {
+                calls += 1;
+            }
+            unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        } else {
+            while unsafe { wm::ShowCursor(1) } < 0 && calls < 16 {
+                calls += 1;
+            }
+            // SAFETY: a plain call; the standard arrow is never freed.
+            unsafe {
+                wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW));
+            }
+        }
+        tracing::info!(hide = wparam != 0, calls, "cursor on the window thread");
+        return 0;
+    }
+    // The player took the mouse (`1`): show no cursor over the client area,
+    // whatever the title's own procedure would set. ShowCursor in the input
+    // thread is not enough: this is the thread that owns the cursor.
+    if message == wm::WM_SETCURSOR
+        && (lparam & 0xFFFF) as u32 == wm::HTCLIENT
+        && super::gameinput::mouse_captured()
+    {
+        // SAFETY: a plain call on the window's own thread.
+        unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        return 1;
+    }
     // A user close (close button, Alt+F4, window or taskbar menu); a
     // console title never sees one, nor a WM_CLOSE from it.
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
