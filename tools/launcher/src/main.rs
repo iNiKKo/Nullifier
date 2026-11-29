@@ -39,7 +39,7 @@ const ACCENT: egui::Color32 = egui::Color32::from_rgb(77, 122, 235);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The translation layer's build string. Kept beside `BUILD` in
 /// `crates/victory-gpu/src/host.rs` (bumped by hand there).
-const LAYER_VERSION: &str = "0.017";
+const LAYER_VERSION: &str = "0.018";
 
 fn apply_theme(ctx: &egui::Context) {
     use egui::{Color32, FontFamily, FontId, Stroke, TextStyle};
@@ -123,6 +123,22 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
+/// The window icon, from `assets/icon.png` (also installed as `icon.ico`
+/// for desktop shortcuts).
+fn app_icon() -> Option<egui::IconData> {
+    const PNG: &[u8] = include_bytes!("../assets/icon.png");
+    let decoder = png::Decoder::new(std::io::Cursor::new(PNG));
+    let mut reader = decoder.read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    rgba.truncate(info.buffer_size());
+    Some(egui::IconData {
+        rgba,
+        width: info.width,
+        height: info.height,
+    })
+}
+
 fn main() -> eframe::Result<()> {
     let root = find_root();
     let mut settings = Settings::load(root.as_deref());
@@ -181,13 +197,14 @@ fn main() -> eframe::Result<()> {
         .position(|a| a == "--info")
         .and_then(|i| std::env::args().nth(i + 1));
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1040.0, 720.0])
-            .with_min_inner_size([820.0, 560.0])
-            .with_title(TITLE),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1040.0, 720.0])
+        .with_min_inner_size([820.0, 560.0])
+        .with_title(TITLE);
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         TITLE,
         options,

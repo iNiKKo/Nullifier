@@ -48,7 +48,7 @@ impl App {
                             .color(egui::Color32::from_rgb(225, 210, 180)),
                     );
                     ui.label(
-                        egui::RichText::new("The profile's values for these are not in use. This is how a leftover test switch (VICTORY_KEEP_VIEWS=0, VICTORY_HOST_WAVE=32, VICTORY_LATE_WAIT=3) keeps a fix from showing.")
+                        egui::RichText::new("These override the selected profile. Use the profile's values to clear them.")
                             .small()
                             .color(egui::Color32::GRAY),
                     );
@@ -200,7 +200,10 @@ impl App {
             ui.add_space(4.0);
             card(ui, |ui| {
                 ui.strong("Memory and copies");
-                let asked = number_info(ui, sets, "VICTORY_TEXTURE_BUDGET_MB", 0..=8192, 256);
+                // The 16 GB AMD profile asks for 10,240 MB; a lower
+                // maximum made the DragValue clamp it back to 8,192 and
+                // re-create the override the button had just cleared.
+                let asked = number_info(ui, sets, "VICTORY_TEXTURE_BUDGET_MB", 0..=32768, 256);
                 if info.is_none() { info = asked; }
                 let asked = number_info(ui, sets, "VICTORY_CARD_BUFFERS_MB", 0..=4096, 64);
                 if info.is_none() { info = asked; }
