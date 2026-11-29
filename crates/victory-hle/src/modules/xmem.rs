@@ -943,15 +943,27 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
     true
 }
 
-/// Maps `slice` and the slices after it over `[base, base + len)`, which
-/// must lie in one placeholder.
+/// Coalesces the placeholders over a range into one (WinNT.h; this
+/// windows-sys names the other placeholder flags but not this one). The range
+/// must be placeholders only (#94).
+const MEM_COALESCE_PLACEHOLDERS: u32 = 0x0000_0001;
+
 /// Maps `slice` and the slices after it over `[base, base + len)`, which
 /// must lie in one placeholder.
 fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
-    // SAFETY: splits the placeholder around the range (failing harmlessly
-    // when the range is the whole placeholder), then maps the section
-    // there; both act only on placeholders.
+    // SAFETY: joins the placeholders the range is made of, splits the one
+    // around it (failing harmlessly when the range is the whole placeholder),
+    // then maps the section there; all act only on placeholders.
     let view = unsafe {
+        // A range mapped in pieces - a scatter, a run of pages of different
+        // sections, or an earlier smaller mapping - is several placeholders by
+        // now, and MapViewOfFile3 replaces exactly one (#94). Joining them is
+        // a no-op when the range already is one.
+        VirtualFree(
+            base as *mut c_void,
+            len,
+            MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS,
+        );
         VirtualFree(
             base as *mut c_void,
             len,
@@ -1505,6 +1517,30 @@ mod tests {
         );
         assert_eq!(given, n);
         pages
+    }
+
+    /// Mapping a run over pages mapped one at a time: the range is several
+    /// placeholders by then and must be joined before it is mapped again
+    /// (#94).
+    #[test]
+    fn a_run_maps_over_a_page_mapped_alone() {
+        let pages = allocate(2);
+        let a = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            2 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!a.is_null());
+        assert_eq!(XMemMapPhysicalPages(a, 1, pages.as_ptr()), a);
+        assert_eq!(
+            XMemMapPhysicalPages(a, 2, pages.as_ptr()),
+            a,
+            "two pages over one mapped alone"
+        );
+        assert_eq!(XMemMapPhysicalPages(a, 2, std::ptr::null()), a);
+        assert_eq!(XMemFreePhysicalPages(2, pages.as_ptr()), 1);
     }
 
     /// The bytes of one page, through a view of our own.
