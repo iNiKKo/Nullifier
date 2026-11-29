@@ -385,7 +385,7 @@ impl App {
                 ui.label("Sensitivity");
                 if ui
                     .add(
-                        egui::Slider::new(&mut self.settings.mouse_sensitivity, 0.005..=0.08)
+                        egui::Slider::new(&mut self.settings.mouse_sensitivity, 0.005..=0.30)
                             .fixed_decimals(3),
                     )
                     .changed()
@@ -416,10 +416,21 @@ impl App {
         ui.add(
             egui::Label::new(
                 egui::RichText::new(
-                    "Experimental. The cursor is hidden and held in the game window; its movement turns the right stick, and the buttons can act as the triggers. Active while no controller is connected, or always in Mouse & keyboard mode. Menu navigation with the mouse is not included.",
+                    "Temporary stand-in for native mouse capture. Press 1 in the game to take the pointer (hidden and held in the window), and 1 again to give it back; losing focus always gives it back, so the window stays draggable until then. While taken, its movement turns the right stick and the buttons can act as the triggers. [ and ] adjust the sensitivity while playing. Active while no controller is connected, or always in Mouse & keyboard mode; menu navigation with the mouse is not included.",
                 )
                 .small()
                 .color(egui::Color32::GRAY),
+            )
+            .wrap(),
+        );
+
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(
+                    "Being replaced: native mouse capture and proper game support are in progress. The sensitivity saved here is what the in-game [ and ] keys start from.",
+                )
+                .small()
+                .color(egui::Color32::from_rgb(120, 126, 138)),
             )
             .wrap(),
         );

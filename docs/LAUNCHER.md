@@ -64,11 +64,14 @@ cargo build --release --manifest-path tools/launcher/Cargo.toml
   `Space`, `F1`, or one letter). Sticks and triggers stay W/A/S/D, I/J/K/L, Z/C.
   **Test input** shows the last key you pressed and which pad button it fires,
   the live mouse movement and the right-stick values it produces, so bindings
-  can be checked before starting the game. **Mouse look** is opt-in: while the
-  game has focus and no pad is connected, the pointer is locked to the game
-  window and hidden, its movement turns the right stick, and (by default) the
-  left button is the right trigger (fire) and the right button the left trigger
-  (aim); sensitivity, inversion and the buttons are on the same page. The host
+  can be checked before starting the game. **Mouse look** is opt-in: press **1** in the game to take the pointer (hidden
+  and held in the game window) and **1** again to give it back; losing focus
+  always gives it back, so the window can be moved and clicked until then.
+  While taken, its movement turns the right stick, and (by default) the left
+  button is the right trigger (fire) and the right button the left trigger
+  (aim); **`[`** and **`]`** adjust the sensitivity while playing; sensitivity,
+  inversion and the buttons are on the same page. This is a temporary stand-in
+  until native mouse capture and proper game support land. The host
   is read every 8 ms, so the stick is a short average of the hand's speed
   rather than one 8 ms slice; the average is held for as long as the title
   takes between reads (100–450 ms), so a fast flick still reaches a title that

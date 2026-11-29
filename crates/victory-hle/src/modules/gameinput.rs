@@ -220,12 +220,12 @@ fn mark_read() {}
 
 /// Mouse look: right stick from cursor movement, opt-in (see the host module).
 #[cfg(windows)]
-fn mouse_stick() -> (f32, f32, f32, f32) {
-    host::mouse_stick()
+fn mouse_stick(capture: bool) -> (f32, f32, f32, f32) {
+    host::mouse_stick(capture)
 }
 
 #[cfg(not(windows))]
-fn mouse_stick() -> (f32, f32, f32, f32) {
+fn mouse_stick(_capture: bool) -> (f32, f32, f32, f32) {
     (0.0, 0.0, 0.0, 0.0)
 }
 
@@ -237,7 +237,7 @@ fn fallback(keys: &[KeyState]) -> PadState {
             0.0
         }
     };
-    let (mouse_x, mouse_y, fire, aim) = mouse_stick();
+    let (mouse_x, mouse_y, fire, aim) = mouse_stick(on(b'1') > 0.5);
     PadState {
         buttons: FALLBACK_BUTTONS
             .iter()
@@ -1378,7 +1378,7 @@ mod host {
             .ok()
             .and_then(|value| value.parse::<f32>().ok())
             .unwrap_or(0.02)
-            .clamp(0.001, 0.2);
+            .clamp(0.001, 0.5);
         let invert = std::env::var("VICTORY_MOUSE_INVERT")
             .map(|value| value == "1")
             .unwrap_or(false);
@@ -1397,6 +1397,11 @@ mod host {
 
     static CURSOR_HIDDEN: AtomicBool = AtomicBool::new(false);
     static CURSOR_CLIPPED: AtomicBool = AtomicBool::new(false);
+    /// The player took the pointer with `1`: it is hidden and clipped only
+    /// then, so a focused window can still be moved and clicked.
+    static CAPTURED: AtomicBool = AtomicBool::new(false);
+    /// `1` was down at the last read, so one press toggles once.
+    static ONE_DOWN: AtomicBool = AtomicBool::new(false);
     /// The recent hand speed in pixels per second.
     static SMOOTH: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.0, 0.0));
     /// The last two times the title read the fallback pad, to learn how long
@@ -1465,7 +1470,7 @@ mod host {
     /// The cursor's offset from the window's centre, then recentred, plus the
     /// mouse buttons as triggers. A pad connected takes over: the stand-in pad
     /// (and this) is only read when no host pad exists.
-    pub(super) fn mouse_stick() -> (f32, f32, f32, f32) {
+    pub(super) fn mouse_stick(capture_pressed: bool) -> (f32, f32, f32, f32) {
         let Some((sens, invert)) = *MOUSE_LOOK else {
             restore_cursor();
             return (0.0, 0.0, 0.0, 0.0);
@@ -1475,9 +1480,48 @@ mod host {
             idle("controller mode");
             return (0.0, 0.0, 0.0, 0.0);
         }
+        // `[` and `]` scale the sensitivity while the title runs (1.15x a
+        // press, 0.1x to 8x), so it can be found without leaving the game.
+        let sens = {
+            static SCALE: std::sync::Mutex<(f32, bool, bool)> =
+                std::sync::Mutex::new((1.0, false, false));
+            // `]` raises it and `[` lowers it, as the brackets read.
+            // SAFETY: plain key-state queries.
+            let up = unsafe { GetAsyncKeyState(0xDD) } < 0;
+            let down = unsafe { GetAsyncKeyState(0xDB) } < 0;
+            let mut state = SCALE.lock().unwrap_or_else(|e| e.into_inner());
+            if up && !state.1 {
+                state.0 = (state.0 * 1.15).min(8.0);
+                tracing::info!(scale = state.0, sens = sens * state.0, "mouse sensitivity up");
+            } else if down && !state.2 {
+                state.0 = (state.0 / 1.15).max(0.1);
+                tracing::info!(scale = state.0, sens = sens * state.0, "mouse sensitivity down");
+            }
+            state.1 = up;
+            state.2 = down;
+            sens * state.0
+        };
+        // The pointer is taken only when the player asks (`1`); losing focus
+        // gives it back and the next `1` takes it again.
+        if capture_pressed && !ONE_DOWN.swap(true, Ordering::Relaxed) {
+            let taken = !CAPTURED.load(Ordering::Relaxed);
+            CAPTURED.store(taken, Ordering::Relaxed);
+            tracing::info!(captured = taken, "mouse capture");
+            if !taken {
+                restore_cursor();
+            }
+        } else if !capture_pressed {
+            ONE_DOWN.store(false, Ordering::Relaxed);
+        }
         if !focused() {
+            CAPTURED.store(false, Ordering::Relaxed);
             restore_cursor();
-            idle("window not focused");
+            idle("window not focused; press 1 to capture the mouse");
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+        if !CAPTURED.load(Ordering::Relaxed) {
+            restore_cursor();
+            idle("press 1 to capture the mouse");
             return (0.0, 0.0, 0.0, 0.0);
         }
         // SAFETY: plain key-state queries.
