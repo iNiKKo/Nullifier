@@ -59,7 +59,7 @@ side of measured vendor differences here.
 | `VICTORY_JOIN_PARTS` | `8` | Prepares consecutive parts of submissions — and lists — as one batch on the line's thread. | M |
 | `VICTORY_RELAY_COPY` | `1` | The relay's fetches go over the card's copy queue, not the queue that waits. | S |
 | `VICTORY_CARD_STEPS` | `2` | Steps that read in-flight title writes run on the card, stage 2. | M |
-| `VICTORY_CARD_AWAKE` | `1` | Keeps the card's clocks up between submissions. | S |
+| `VICTORY_CARD_AWAKE` | `1` | Keeps the card's clocks up between submissions. | **ported** (v0.021) |
 | `VICTORY_INDIRECT_BATCH` | `2` | Batches indirect executions of one record; 2 lets a dispatch continue the batch. | S |
 | `VICTORY_MAP_THREADS` | `1` | Maps a group of title pages with several threads (`victory-hle`). | S |
 | `VICTORY_SYNC_IN_PLACE` | `1` | Reads changed descriptor-heap records where they are and compares as it reads. | S |
@@ -137,6 +137,14 @@ DLSS-G do not run on the RX 9070 XT here at all, and FidelityFX's DX12 frame
 generation under vkd3d/Wine is untested. `THIN`/`ASYNC_SUBMIT` do not exist in
 this fork yet, so `VICTORY_FRAMEGEN` cannot be switched on even as a no-op
 without that work first.
+
+## Status
+
+`VICTORY_CARD_AWAKE` is ported (`crates/victory-gpu/src/host/awake.rs`, off by
+default, switched on in `linux-amd-16gb`). The same profile now also carries
+the fork's buffer-compare threshold (`CARD_BUFFERS_MIN_KB=64`) and its title
+rate pair (`TITLE_FPS=59`, `FRAME_INTERVAL_MS=0`); those three are measured on
+NVIDIA and await a run here.
 
 ## What I would port first, in order
 

@@ -185,6 +185,8 @@ pub(crate) fn applies(key: &str) -> Option<&'static str> {
             "All systems (set by Nullifier)"
         }
         "gamma" | "resolution" | "width" | "height" => "All systems (title setting)",
+        "VICTORY_CARD_AWAKE" => "All systems",
+        "VICTORY_TITLE_FPS" => "All systems; patches the title",
         "fsr" | "ray_tracing" => "Not wired up yet",
         _ => return Some("All systems"),
     })
@@ -298,6 +300,8 @@ pub(crate) const KNOWN_SWITCHES: &[(&str, &str)] = &[
     ("VICTORY_CARD_BUFFERS_MB", "1024"),
     ("VICTORY_CARD_BUFFERS_MIN_MB", "1"),
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
+    ("VICTORY_CARD_AWAKE", "1"),
+    ("VICTORY_TITLE_FPS", "59"),
     ("VICTORY_SYNC_GROUPED", "1"),
     ("VICTORY_HEAP_RECHECK_EVERY", "600"),
     ("VICTORY_HEAP_RECHECK_LOOKS", "256"),
@@ -362,6 +366,16 @@ pub(crate) fn describe(key: &str) -> Option<Desc> {
             "Smallest buffer kept on the card",
             "The game's buffers of this size or more (in KiB) have their copy in the card's memory. 64 puts every buffer there, which keeps small counters that shaders add to off the link between the PC and the card.",
             "64 on a 16 GB NVIDIA card on Linux (linux-nvidia-16gb), with World memory kept on the card at 2048 MB. Leave it unset elsewhere.",
+        ),
+        "VICTORY_CARD_AWAKE" => d(
+            "Keep the card's clocks up",
+            "While a frame is split into many submissions, the card stands idle for a millisecond or two between them and the driver lowers its clocks; the next submission then starts slow. This sends a small compute count over and over on the card's compute queue so it is never idle.",
+            "Off by default. 1 turns it on; \"turns\" switches it on and off every 20 seconds to compare in one run. It is skipped in menus and frames with fewer than eight submissions.",
+        ),
+        "VICTORY_TITLE_FPS" => d(
+            "Frame rate the title is told",
+            "The game's own limiter is given this rate (and its shortest timer step follows it), instead of its 30 frames a second. With our own wait off (VICTORY_FRAME_INTERVAL_MS=0) a frame no longer waits for the next 33.3 ms tick.",
+            "59 when the cap is lifted, as in the measured Series S sets; leave unset to keep the title's own rate.",
         ),
         "VICTORY_SYNC_GROUPED" => d(
             "Grouped updates of the card's copies",

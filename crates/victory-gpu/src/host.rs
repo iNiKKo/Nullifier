@@ -5000,6 +5000,7 @@ impl Host {
                 self.queue.Signal(&self.fence, *submitted)
             };
             self.card_sent();
+            awake::sent(&self.device);
             if let Err(e) = signalled {
                 fail(format_args!("a submission sent ahead could not be followed by a signal ({e})"));
             }
@@ -5058,6 +5059,7 @@ impl Host {
                     Err(e) => tracing::warn!(error = %e, "host submission not waited for"),
                 }
             }
+            awake::sent(&self.device);
             // With timing on each group is one of `runs`: every command's
             // time on the card goes to the sums by pipeline. The group
             // behind them is the compare of copies in the card's memory:
@@ -6822,6 +6824,7 @@ mod direct_copy {
 
 /// Diagnostics (`VICTORY_BACK_PROBE=N`): whether the title touches what
 /// shaders wrote before shaders write it again.
+pub(crate) mod awake;
 pub(crate) mod back_probe;
 
 /// Copies `len` bytes from `src` to `dst` unless a source page is not
@@ -7362,7 +7365,7 @@ impl Meter {
         });
         // The fork's name and build, shown after the title's own caption.
         // Bumped by hand: this tree commits often and never cuts releases.
-        const BUILD: &str = "v0.020";
+        const BUILD: &str = "v0.021";
         let text = format!(
             " | Nullifier Layer {BUILD} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"
         );
