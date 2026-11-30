@@ -3240,3 +3240,39 @@ lost the device (`0x887A0005`, two submissions ahead) before frame 1500,
 while the same run without the skip did not. Dropping passes that write the
 SSS buffers can leave their consumers reading an unwritten target, so the
 skip is a diagnostic only; the launcher's warning says so.
+
+## 3.51 A card-buffer budget sweep on 24 GB: the working set is about 2 GB (2026-11-30)
+
+The Windows profile gives every buffer whose copy can be smaller than 1 MiB a
+place on the card (`VICTORY_CARD_BUFFERS_MIN_KB=64`) within a budget
+(`VICTORY_CARD_BUFFERS_MB`). The 16 GB profiles set 2048 MB. On a 24 GB RTX
+4090, `main` @ `5e9517e7`, 3440×1440, from the same restored test save, the
+budget was swept with the benchmark harness (a 90 s world window after 45 s of
+settling; median of the frames with 500 draws or more; n = 16–17):
+
+| budget (MB) | runs | median fps | GPU phase | copying back | draws |
+|---|---|---|---|---|---|
+| 1024 | 3 | 7.3 / 7.4 / 7.1 | 60.7–73.0 ms | 96.1–103.2 ms | ~6,500 |
+| 2048 | 3 | 13.9 / 13.9 / 13.7 | 20.1–20.5 ms | 34.3–34.8 ms | ~8,930 |
+| 4096 | 1 | 13.6 | 19.4 ms | 33.9 ms | ~6,775 |
+| 8192 | 1 | 13.7 | 20.4 ms | 34.3 ms | ~9,329 |
+
+No run removed the device, and the 8192 MB picture was correct.
+
+**1024 MB thrashes.** With every buffer eligible, a 1 GB budget is below the
+scene's buffer working set: the card evicts and re-reads continuously, the GPU
+phase triples and copy-back nearly triples, and the frame halves. That is not
+run-to-run noise: three runs in two sessions agree.
+
+**2048 MB is the knee, and more is idle.** 4096 and 8192 MB are the same as
+2048; past the working set the limiter is the copy/sync/CPU side, not VRAM
+capacity. On this scene the working set is between 1 and 2 GB.
+
+Caveat: the 1024 MB runs reached a lighter stretch of the scene (about 6,500
+draws) than the 2048 MB runs (about 8,900) even from the restored save, so the
+fps gap is not a like-for-like scene comparison; the GPU and copy-back gaps are
+consistent across every run.
+
+**So:** 2048 MB for 16 GB and up; a 12 GB card keeps the stock small-buffer
+policy until this sweep is run there. The extra memory of a 24 GB card does not
+buy frames beyond the working set.
